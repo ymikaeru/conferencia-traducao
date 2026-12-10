@@ -375,29 +375,23 @@
     const v = S.cur.vol;
     $('#rvVol').value = String(v);
     const chs = S.chapters.filter(c => c.vol === v);
-    let tot = 0, done = 0;
     const html = chs.map(c => {
       const n = c.sub.topics.length;
-      const d = (S.doc.conferidos[c.cid] || []).length;
-      tot += n; done += Math.min(d, n);
       const notes = S.doc.itens.filter(it => it.capitulo === c.cid).reduce((k, it) => k + openQuestions(it).n, 0);
       const on = c.cid === S.cur.cid;
       let chips = '';
       if (on && S.cur.ch) {
-        const conf = new Set(S.doc.conferidos[c.cid] || []);
-        const withNotes = new Set(S.doc.itens.filter(it => it.capitulo === c.cid && it.status === 'pendente').map(it => it.topico));
+        const withNotes = new Set(S.doc.itens.filter(it => it.capitulo === c.cid).map(it => it.topico));
         chips = `<div class="rv-topics">${S.cur.ch.topics.map(t =>
-          `<button class="rv-topic-chip${conf.has(t.num) ? ' is-done' : ''}${withNotes.has(t.num) ? ' has-notes' : ''}" data-go="t-${pad3(t.num)}" title="${esc(t.titlePt)}">${pad3(t.num)}</button>`).join('')}</div>`;
+          `<button class="rv-topic-chip${withNotes.has(t.num) ? ' has-notes' : ''}" data-go="t-${pad3(t.num)}" title="${esc(t.titlePt)}">${pad3(t.num)}</button>`).join('')}</div>`;
       }
-      return `<button class="rv-chap${on ? ' is-on' : ''}${d >= n ? ' is-done' : ''}" data-cid="${c.cid}">
+      return `<button class="rv-chap${on ? ' is-on' : ''}" data-cid="${c.cid}">
           <span class="rv-chap-ja">${esc(c.sub.label_ja || '')}</span>
           <span class="rv-chap-pt">${esc(c.sub.title_pt || c.cid)}</span>
-          <span class="rv-chap-meta">${d}/${n} conferidos${notes ? ` · ? ${notes} pergunta${notes > 1 ? 's' : ''}` : ''}</span>
+          <span class="rv-chap-meta">${n} tópicos${notes ? ` · ? ${notes} pergunta${notes > 1 ? 's' : ''}` : ''}</span>
         </button>${chips}`;
     }).join('');
     $('#rvChapters').innerHTML = html;
-    const pct = tot ? Math.round(done / tot * 100) : 0;
-    $('#rvVolProgress').innerHTML = `${done} de ${tot} tópicos conferidos (${pct}%)<div class="rv-bar"><i style="width:${pct}%"></i></div>`;
   }
 
   async function openChapter(cid, hash) {
@@ -452,7 +446,6 @@
   // ─── Capítulo ───────────────────────────────────────────────
   function renderChapter() {
     const { ch, sub, vol, cid } = S.cur;
-    const conf = new Set(S.doc.conferidos[cid] || []);
     let html = `<header class="rv-chapter-head">
         <div class="ja">${esc(volTitleJa(vol))}　${esc(sub.label_ja || '')}</div>
         <h1>${esc(sub.title_pt || '')}</h1>
@@ -465,7 +458,7 @@
     ch.topics.forEach((t, k) => {
       const tid = 't-' + pad3(t.num);
       const date = (sub.topics[k] && sub.topics[k].date) || '';
-      html += `<section class="rv-topic${conf.has(t.num) ? ' is-done' : ''}" id="${tid}" data-t="${t.num}">
+      html += `<section class="rv-topic" id="${tid}" data-t="${t.num}">
         <div class="rv-topic-head" data-t="${t.num}">
           <div class="rv-topic-num">${pad3(t.num)}</div>
           <div class="rv-cell rv-cell-ja"><p class="rv-text" lang="ja" data-side="ja" data-p="-1" data-t="${t.num}">${esc(t.titleJa)}</p></div>
@@ -475,7 +468,6 @@
         <div class="rv-topic-tools">
           <span class="rv-topic-date">${date ? esc(date) : ''}</span>
           <span class="rv-topic-notes" data-notes="${t.num}"></span>
-          <label class="rv-done-toggle"><input type="checkbox" data-done="${t.num}"${conf.has(t.num) ? ' checked' : ''}> Conferido</label>
         </div>`;
       t.rows.forEach((r, ri) => { html += rowHtml(t, r, ri); });
       html += '</section>';
@@ -550,16 +542,7 @@
       (it.par.topico != null ? it.par.topico : it.topico) === t && it.par.lado === side && it.par.paragrafo === p);
   }
 
-  function conceptTerms() {
-    const seen = new Map();
-    for (const it of S.doc.itens) {
-      if (it.tipo !== 'conceito' || !it.termo || it.status === 'recusada') continue;
-      if (!seen.has(it.termo)) seen.set(it.termo, it);
-    }
-    return [...seen.values()].sort((a, b) => b.termo.length - a.termo.length);
-  }
-
-  function decorate(el, terms) {
+  function decorate(el) {
     if (el._html == null) return;
     el.innerHTML = el._html;
     const t = Number(el.dataset.t), side = el.dataset.side, p = Number(el.dataset.p);
@@ -592,27 +575,6 @@
         return m;
       });
     }
-    // Termos dos conceitos registrados, no japonês
-    if (side === 'ja' && terms.length) {
-      const txt = textOf(el);
-      const taken = [];
-      for (const c of terms) {
-        let i = txt.indexOf(c.termo);
-        while (i >= 0) {
-          const j = i + c.termo.length;
-          if (!taken.some(([a, b]) => i < b && j > a)) {
-            taken.push([i, j]);
-            wrapRange(el, i, j, () => {
-              const s = document.createElement('span');
-              s.className = 'rv-term';
-              s.title = `${c.termo}${c.leitura ? ' (' + c.leitura + ')' : ''}: ${c.explicacao || ''}`;
-              return s;
-            });
-          }
-          i = txt.indexOf(c.termo, j);
-        }
-      }
-    }
   }
 
   function itemTooltip(it) {
@@ -626,8 +588,7 @@
 
   function decorateAll() {
     if (!S.cur || !S.cur.ch) return;
-    const terms = conceptTerms();
-    $$('#rvContent .rv-text').forEach(el => decorate(el, terms));
+    $$('#rvContent .rv-text').forEach(el => decorate(el));
     renderRowNotes();
     updateTopicCounts();
   }
@@ -1097,9 +1058,7 @@
   function conceptsHtml() {
     const cs = S.doc.itens.filter(it => it.tipo === 'conceito');
     if (!cs.length) {
-      return `<p class="rv-empty">Nenhum conceito registrado ainda.<br><br>
-        Selecione uma palavra (no japonês ou na tradução) e escolha <b>◈ Conceito</b> para explicar o que se perde ao traduzir.
-        Os termos registrados ficam sublinhados no japonês em todo o livro.</p>`;
+      return `<p class="rv-empty">Nenhum conceito registrado ainda.</p>`;
     }
     cs.sort((a, b) => (a.leitura || a.termo || '').localeCompare(b.leitura || b.termo || '', 'pt'));
     return cs.map(c => `<div class="rv-concept" data-open="${c.id}">
@@ -1206,18 +1165,7 @@
     $('#rvExport').addEventListener('click', exportDoc);
     $('#rvImport').addEventListener('change', e => { if (e.target.files[0]) importDoc(e.target.files[0]); e.target.value = ''; });
 
-    // Conteúdo: conferido, comentário do parágrafo, clique numa marca
-    $('#rvContent').addEventListener('change', e => {
-      const cb = e.target.closest('[data-done]');
-      if (!cb) return;
-      const t = Number(cb.dataset.done);
-      const list = new Set(S.doc.conferidos[S.cur.cid] || []);
-      cb.checked ? list.add(t) : list.delete(t);
-      S.doc.conferidos[S.cur.cid] = [...list].sort((a, b) => a - b);
-      if (!S.doc.conferidos[S.cur.cid].length) delete S.doc.conferidos[S.cur.cid];
-      cb.closest('.rv-topic').classList.toggle('is-done', cb.checked);
-      persist(); renderSide();
-    });
+    // Conteúdo: pergunta sobre o parágrafo, clique numa marca
     $('#rvContent').addEventListener('click', e => {
       const add = e.target.closest('[data-add]');
       if (add) {
