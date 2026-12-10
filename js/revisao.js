@@ -545,6 +545,11 @@
     return S.doc.itens.filter(it => it.capitulo === cid && it.topico === t && it.lado === side && it.paragrafo === p);
   }
 
+  function parsAt(cid, t, side, p) {
+    return S.doc.itens.filter(it => it.par && it.par.trecho && it.capitulo === cid &&
+      (it.par.topico != null ? it.par.topico : it.topico) === t && it.par.lado === side && it.par.paragrafo === p);
+  }
+
   function conceptTerms() {
     const seen = new Map();
     for (const it of S.doc.itens) {
@@ -569,6 +574,19 @@
       wrapRange(el, at[0], at[1], () => {
         const m = document.createElement('mark');
         m.className = `rv-mk rv-mk-${it.tipo}${it.status !== 'pendente' ? ' is-closed' : ''}`;
+        m.dataset.id = it.id;
+        m.title = itemTooltip(it);
+        return m;
+      });
+    }
+    // A mesma anotação marcada também no outro lado (campo par: lado, paragrafo, trecho, antes, depois)
+    for (const it of parsAt(S.cur.cid, t, side, p)) {
+      const at = locate(text, it.par);
+      S.found.set(it.id + '#par', !!at);
+      if (!at) continue;
+      wrapRange(el, at[0], at[1], () => {
+        const m = document.createElement('mark');
+        m.className = `rv-mk rv-mk-${it.tipo} is-par${it.status !== 'pendente' ? ' is-closed' : ''}`;
         m.dataset.id = it.id;
         m.title = itemTooltip(it);
         return m;
@@ -695,7 +713,11 @@
 
     const info = chapInfo(a.capitulo);
     const where = `Vol. ${a.volume} · ${info ? info.sub.label_ja || '' : a.capitulo} · tópico ${pad3(a.topico)} · ${a.paragrafo < 0 ? 'título' : '§' + (a.paragrafo + 1)} · ${a.lado === 'ja' ? 'japonês' : 'português'}`;
-    $('#rvPopTitle').textContent = (it ? 'Editar anotação · ' : '') + where;
+    S.form.where = where;
+    // Anotação que já existe: abre primeiro só para leitura; o botão Editar mostra o formulário
+    const view = !!(it && opts.view);
+    pop.classList.toggle('is-view', view);
+    $('#rvPopTitle').textContent = (it && !view ? 'Editar anotação · ' : '') + where;
     const q = $('#rvPopQuote');
     q.textContent = a.trecho || '(parágrafo inteiro)';
     q.lang = a.lado === 'ja' ? 'ja' : 'pt';
@@ -712,11 +734,53 @@
     $('#rvDelete').hidden = !it;
     syncFormType();
 
+    if (view) renderView(it);
+
     pop.hidden = false;
     placePop(opts.rect);
+    if (view) $('#rvEdit').focus({ preventScroll: true });
+    else focusForm();
+  }
+
+  function focusForm() {
+    const f = $('#rvForm');
+    const tipo = f.tipo.value;
     const focusEl = tipo === 'sugestao' ? f.proposta : tipo === 'conceito' ? (f.termo.value ? f.explicacao : f.termo) : f.nota;
     focusEl.focus();
     if (focusEl === f.proposta) { const L = f.proposta.value.length; f.proposta.setSelectionRange(L, L); }
+  }
+
+  // Leitura: o que a anotação diz, sem campos de edição
+  function renderView(it) {
+    const tipo = { sugestao: 'Sugestão', conceito: 'Conceito', comentario: 'Comentário' }[it.tipo];
+    const tag = $('#rvViewType');
+    tag.className = 'rv-view-type t-' + it.tipo;
+    tag.innerHTML = `${tipo} <span class="st">· ${esc(it.status)}</span>`;
+    let h = '';
+    if (it.par && it.par.trecho) {
+      h += `<p class="rv-view-par">No ${it.par.lado === 'ja' ? 'japonês' : 'português'}: <q${it.par.lado === 'ja' ? ' lang="ja"' : ''}>${esc(it.par.trecho)}</q></p>`;
+    }
+    if (it.tipo === 'conceito') {
+      if (it.termo || it.leitura) h += `<p class="rv-view-term"><span class="ja" lang="ja">${esc(it.termo || '')}</span>${it.leitura ? `<span class="rd">${esc(it.leitura)}</span>` : ''}</p>`;
+      if (it.explicacao) h += `<div class="rv-view-label">O que se perde na tradução</div><p class="rv-view-lead">${esc(it.explicacao)}</p>`;
+      if (it.proposta) h += `<div class="rv-view-label">Sugerido também no texto</div><p class="rv-view-prop">${esc(it.proposta)}</p>`;
+      if (it.nota) h += `<div class="rv-view-label">Nota completa</div><p class="rv-view-text">${esc(it.nota)}</p>`;
+    } else if (it.tipo === 'sugestao') {
+      h += `<div class="rv-view-label">Nova redação</div><p class="rv-view-prop">${esc(it.proposta || '')}</p>`;
+      if (it.nota) h += `<div class="rv-view-label">Observação</div><p class="rv-view-text">${esc(it.nota)}</p>`;
+    } else {
+      h += `<p class="rv-view-text">${esc(it.nota || '')}</p>`;
+    }
+    $('#rvView').innerHTML = h;
+    $('#rvView').scrollTop = 0;
+  }
+
+  function enterEdit() {
+    if (!S.form || !S.form.item) return;
+    $('#rvPop').classList.remove('is-view');
+    $('#rvPopTitle').textContent = 'Editar anotação · ' + S.form.where;
+    placePop(S.form.rect);
+    focusForm();
   }
 
   function placePop(rect) {
@@ -773,6 +837,7 @@
 
   function submitForm(e) {
     if (e) e.preventDefault();
+    if (!S.form || $('#rvPop').classList.contains('is-view')) return;
     const f = $('#rvForm');
     const tipo = f.tipo.value;
     const a = S.form.anchor;
@@ -830,7 +895,7 @@
     const rect = (anchorEl || document.body).getBoundingClientRect();
     $$('mark.rv-mk.is-focus').forEach(m => m.classList.remove('is-focus'));
     $$(`mark.rv-mk[data-id="${id}"]`).forEach(m => m.classList.add('is-focus'));
-    openForm({ item: it, rect });
+    openForm({ item: it, rect, view: true });
   }
 
   function anchorFromSel(s) {
@@ -872,8 +937,11 @@
       else if (it.tipo === 'conceito') body = `<span class="ja">${esc(it.termo || '')}</span> ${it.leitura ? `<i>${esc(it.leitura)}</i>` : ''}${it.trecho ? ` — «<span class="${tclass}">${esc(it.trecho)}</span>»` : ''}`;
       else body = it.trecho ? `«<span class="${tclass}">${esc(it.trecho)}</span>»` : '<i>parágrafo inteiro</i>';
       const note = it.tipo === 'conceito' && it.explicacao ? it.explicacao : it.nota;
-      const lost = S.cur && it.capitulo === S.cur.cid && it.trecho && S.found.get(it.id) === false && it.status === 'pendente'
-        ? '<div class="rv-item-warn">Trecho não encontrado: o texto mudou?</div>' : '';
+      const here = S.cur && it.capitulo === S.cur.cid && it.status === 'pendente';
+      const lost = here && it.trecho && S.found.get(it.id) === false
+        ? '<div class="rv-item-warn">Trecho não encontrado: o texto mudou?</div>'
+        : here && it.par && S.found.get(it.id + '#par') === false
+          ? `<div class="rv-item-warn">Trecho não encontrado no ${it.par.lado === 'ja' ? 'japonês' : 'português'}: o texto mudou?</div>` : '';
       return `<button class="rv-item" data-open="${it.id}">
           <div class="rv-item-top"><span class="rv-dot t-${it.tipo}"></span>${where}<span class="rv-item-status s-${it.status}">${st}</span></div>
           <div class="rv-item-body">${body}</div>
@@ -893,7 +961,7 @@
     return cs.map(c => `<div class="rv-concept" data-open="${c.id}">
         <h3><span class="ja">${esc(c.termo || '—')}</span>${c.leitura ? `<span class="rd">${esc(c.leitura)}</span>` : ''}</h3>
         ${c.explicacao ? `<p>${esc(c.explicacao)}</p>` : ''}
-        <div class="where">Vol. ${c.volume} · ${pad3(c.topico)}${c.trecho && c.lado === 'pt' ? ` · na tradução: «${esc(c.trecho)}»` : ''}${c.proposta ? ` → ${esc(c.proposta)}` : ''}</div>
+        <div class="where">Vol. ${c.volume} · ${pad3(c.topico)}${c.trecho && c.lado === 'pt' ? ` · na tradução: «${esc(c.trecho)}»` : c.par && c.par.lado === 'pt' ? ` · na tradução: «${esc(c.par.trecho)}»` : ''}${c.proposta ? ` → ${esc(c.proposta)}` : ''}</div>
       </div>`).join('');
   }
 
@@ -1064,6 +1132,7 @@
     });
     $('[data-close]', f).addEventListener('click', () => closeForm());
     $('#rvDelete').addEventListener('click', deleteItem);
+    $('#rvEdit').addEventListener('click', enterEdit);
     document.addEventListener('mousedown', e => {
       if ($('#rvPop').hidden || e.target.closest('#rvPop, #rvSelBar, mark.rv-mk, .rv-row-note, [data-add], #rvPanel')) return;
       if (!S.form.dirty) closeForm(true);

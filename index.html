@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=Noto+Serif+JP:wght@400;600&display=swap">
-  <link rel="stylesheet" href="css/revisao.css?v=a52700bc">
+  <link rel="stylesheet" href="css/revisao.css?v=95bbb0ac">
   <link rel="icon" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -31,7 +31,7 @@
   </script>
   <script src="js/revisao-align.js?v=eff7d09c" defer></script>
   <script src="js/revisao-github.js?v=24755426" defer></script>
-  <script src="js/revisao.js?v=86ec5dde" defer></script>
+  <script src="js/revisao.js?v=2f1ab531" defer></script>
 </head>
 
 <body>
@@ -135,6 +135,7 @@
   <div class="rv-pop" id="rvPop" role="dialog" aria-modal="false" aria-labelledby="rvPopTitle" hidden>
     <form id="rvForm" autocomplete="off">
       <div class="rv-pop-head">
+        <span class="rv-view-type" id="rvViewType"></span>
         <div class="rv-pop-types" role="radiogroup" aria-label="Tipo de anotação">
           <label><input type="radio" name="tipo" value="sugestao"> Sugestão</label>
           <label><input type="radio" name="tipo" value="conceito"> Conceito</label>
@@ -144,6 +145,7 @@
       </div>
       <h2 class="rv-pop-title" id="rvPopTitle"></h2>
       <blockquote class="rv-pop-quote" id="rvPopQuote"></blockquote>
+      <div class="rv-view" id="rvView"></div>
 
       <div class="rv-f" data-for="sugestao">
         <label for="rvProposta">Nova redação</label>
@@ -186,7 +188,8 @@
       <div class="rv-pop-foot">
         <button type="button" class="rv-btn-danger" id="rvDelete" hidden>Excluir</button>
         <span class="rv-pop-hint">⌘↵ salva · Esc fecha</span>
-        <button type="submit" class="rv-btn">Salvar</button>
+        <button type="submit" class="rv-btn" id="rvSubmit">Salvar</button>
+        <button type="button" class="rv-btn" id="rvEdit">Editar</button>
       </div>
     </form>
   </div>
