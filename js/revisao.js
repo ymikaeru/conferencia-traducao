@@ -132,7 +132,8 @@
   //  · GitHub Pages (com token) → lê os textos e grava as anotações no repositório
   //  · qualquer outro lugar → anotações só no navegador
   async function detectMode() {
-    try {
+    const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+    if (!CFG.github || local) try {
       const r = await fetch('api/revisao', { cache: 'no-store' });
       if (r.ok && (r.headers.get('content-type') || '').includes('json')) { S.mode = 'file'; return 'ok'; }
     } catch (e) { /* sem servidor */ }
