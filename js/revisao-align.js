@@ -1,0 +1,250 @@
+/* =============================================================
+   revisao-align.js — Pareamento japonês ↔ português, parágrafo a parágrafo
+   Usado por revisao.html (conferência da tradução). Funciona também
+   no Node, para testar o pareamento em todos os capítulos.
+
+   Passos, para cada capítulo do Shinchi no Hikari:
+   1. Separa os tópicos (001, 002…) nos dois idiomas.
+   2. Tira o título japonês do tópico (comparando com topic_ja do índice).
+   3. Divide cada lado em parágrafos.
+   4. Junta os parágrafos por tamanho (programação dinâmica, como
+      Gale–Church): cada "linha" pode ter 1:1, 1:2, 2:1, 2:2, 1:3, 3:1,
+      ou um parágrafo sem par do outro lado.
+   ============================================================= */
+(function (root) {
+  'use strict';
+
+  // ─── Tópicos ────────────────────────────────────────────────
+  // Português: blocos "### 001 Título" no markdown.
+  function splitPtTopics(md) {
+    const text = (md || '').replace(/\r\n/g, '\n');
+    const parts = text.split(/^(?=### \d{3}\b)/m);
+    const header = parts.shift() || '';
+    const topics = parts.map(b => {
+      const nl = b.indexOf('\n');
+      const head = (nl < 0 ? b : b.slice(0, nl)).replace(/^###\s*/, '').trim();
+      const m = head.match(/^(\d{3})\s*(.*)$/);
+      return {
+        num: m ? parseInt(m[1], 10) : 0,
+        title: m ? m[2].trim() : head,
+        body: nl < 0 ? '' : b.slice(nl + 1),
+      };
+    });
+    return { header, topics };
+  }
+
+  // Japonês: o texto é uma linha só; os tópicos começam por "001 ".
+  // Procura os números na ordem dos tópicos do português, depois do
+  // cabeçalho "001-012".
+  function splitJaTopics(text, nums) {
+    const t = text || '';
+    let at = 0;
+    const m0 = t.match(/\d{3}\s*[-－〜~]\s*\d{3}/);
+    if (m0) at = m0.index + m0[0].length;
+    const pos = [];
+    for (const n of nums) {
+      const re = new RegExp('(?<!\\d)' + String(n).padStart(3, '0') + '(?!\\d)', 'g');
+      re.lastIndex = at;
+      const m = re.exec(t);
+      if (!m) continue;
+      pos.push([n, m.index]);
+      at = m.index + m[0].length;
+    }
+    const out = {};
+    pos.forEach(([n, p], k) => {
+      out[n] = t.slice(p, k + 1 < pos.length ? pos[k + 1][1] : t.length).trim();
+    });
+    return { header: pos.length ? t.slice(0, pos[0][1]).trim() : t.trim(), blocks: out };
+  }
+
+  // ─── Parágrafos ─────────────────────────────────────────────
+  const JA_DATE_ONLY = /^[（(][^（）()]{0,24}[）)]$/;
+  const PT_DATE_ONLY = /^\(?\s*(\d{1,2}º?\s+de\s+)?[A-Za-zçÇ]+\s+de\s+\d{4}\s*\)?\.?$/;
+
+  // Bloco japonês de um tópico → { title, paras }
+  function jaParas(block, topicJa) {
+    let b = (block || '').replace(/^\d{3}\s*/, '');
+    // Título: casa os caracteres de topic_ja, ignorando espaços
+    const tt = (topicJa || '').replace(/\s/g, '');
+    let i = 0, j = 0;
+    if (tt) {
+      while (i < b.length && j < tt.length) {
+        if (/\s/.test(b[i])) { i++; continue; }
+        if (b[i] === tt[j]) { i++; j++; } else break;
+      }
+      if (j < tt.length) i = 0; // título não casou: deixa tudo como texto
+    }
+    const title = b.slice(0, i).replace(/\s+/g, ' ').trim();
+    const rest = b.slice(i).trim();
+    // Parágrafos: o espaço ASCII marca a quebra de linha do original,
+    // menos entre letras/números (datas "S24. 6. 9", palavras latinas).
+    // Também não quebra junto de parênteses: "（S23.7. 9 ）".
+    let paras = rest.split(/(?<![A-Za-z0-9.,:（(「『〔]) (?![）)」』〕])| (?![A-Za-z0-9）)」』〕])(?<![（(「『〔] )/).map(s => s.trim()).filter(Boolean);
+    paras = mergeJa(paras);
+    return { title, paras };
+  }
+
+  function mergeJa(paras) {
+    const out = [];
+    for (let k = 0; k < paras.length; k++) {
+      let p = paras[k];
+      // Nota "（注） 〔 fonte 〕": junta até fechar o colchete
+      if (/^(（注）|〔)/.test(p) && !/〕/.test(p) && paras.slice(k + 1).some(x => /〕/.test(x))) {
+        while (k + 1 < paras.length && !/〕/.test(p)) p += ' ' + paras[++k];
+        out.push(p); continue;
+      }
+      // Data sozinha "（S24. 6. 9）" ou parêntese solto: junta com o anterior
+      if (out.length && (/^[）)]$/.test(p) || (JA_DATE_ONLY.test(p) && /S\d|昭|\d/.test(p)))) {
+        out[out.length - 1] += p; continue;
+      }
+      out.push(p);
+    }
+    return out;
+  }
+
+  // Corpo de um tópico em português → parágrafos (markdown cru)
+  function ptParas(body) {
+    const paras = (body || '').split(/\n\s*\n/).map(s => s.trim()).filter(Boolean);
+    const out = [];
+    for (const p of paras) {
+      if (out.length && PT_DATE_ONLY.test(stripMd(p))) { out[out.length - 1] += ' ' + p; continue; }
+      out.push(p);
+    }
+    return out;
+  }
+
+  function stripMd(s) {
+    return (s || '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\*([^*]+)\*/g, '$1').replace(/\s+/g, ' ').trim();
+  }
+
+  // ─── Tipos de parágrafo (ajudam o pareamento) ───────────────
+  function ptKind(p) {
+    const s = stripMd(p);
+    if (/^(Nota\b[^:]{0,4}:|\[[^\]]*\]$)/.test(s)) return 'note';
+    if (/^(Pergunta|Indagação|Questão)\b[^:]{0,6}:/.test(s)) return 'q';
+    if (/^(Resposta|Esclarecimento|Meishu[- ]?Sama)\b[^:]{0,24}:/.test(s)) return 'a';
+    if (/\?["”»)]?$/.test(s)) return 'q';
+    return '';
+  }
+  function jaKind(p) {
+    if (/^（注）/.test(p) || /^〔[^〕]*〕$/.test(p)) return 'note';
+    if (/(か|下さい|ください|願います|願いたい|申し上げます|伺います)[。？?]?[」』]?$/.test(p)) return 'q';
+    return '';
+  }
+
+  // ─── Pareamento por tamanho ─────────────────────────────────
+  const BEADS = [
+    [1, 1, 0], [1, 2, 2.2], [2, 1, 2.2], [2, 2, 4.0],
+    [1, 3, 4.4], [3, 1, 4.4], [1, 4, 6.5], [4, 1, 6.5],
+    [1, 0, 6.0], [0, 1, 6.0],
+  ];
+
+  function lenJa(p) { return p.replace(/\s/g, '').length; }
+  function lenPt(p) { return stripMd(p).length; }
+
+  /**
+   * ja: [string], pt: [string] → [{ ja:[índices], pt:[índices] }]
+   */
+  function alignParas(ja, pt) {
+    const I = ja.length, J = pt.length;
+    if (!I || !J) {
+      const rows = [];
+      ja.forEach((_, i) => rows.push({ ja: [i], pt: [] }));
+      pt.forEach((_, j) => rows.push({ ja: [], pt: [j] }));
+      return rows;
+    }
+    if (I === J && I === 1) return [{ ja: [0], pt: [0] }];
+    const lj = ja.map(lenJa), lp = pt.map(lenPt);
+    const kj = ja.map(jaKind), kp = pt.map(ptKind);
+    const LJ = lj.reduce((a, b) => a + b, 0) || 1;
+    const LP = lp.reduce((a, b) => a + b, 0) || 1;
+    const c = LP / LJ;
+
+    const cost = (i0, n, j0, m) => {
+      let a = 0, b = 0;
+      for (let k = 0; k < n; k++) a += lj[i0 + k];
+      for (let k = 0; k < m; k++) b += lp[j0 + k];
+      if (!n || !m) return null;
+      // Fonte da nota (〔…〕 / [Nota: …]): par 1:1 fixo, sem olhar tamanho
+      const noteJ = kj.slice(i0, i0 + n).filter(k => k === 'note').length;
+      const noteP = kp.slice(j0, j0 + m).filter(k => k === 'note').length;
+      if (noteJ || noteP) return (n === 1 && m === 1 && noteJ && noteP) ? -2 : 9;
+      // Diferença de tamanho (Huber: a tradução às vezes resume ou amplia muito)
+      const d = Math.abs(b - c * a) / Math.sqrt(c * a + b + 40);
+      let x = d <= 2 ? d * d / 2.5 : 1.6 + (d - 2) * 1.2;
+      // Rótulos (Pergunta:, Resposta:) começam um parágrafo também no japonês
+      for (let k = 1; k < m; k++) if (kp[j0 + k] === 'q' || kp[j0 + k] === 'a') x += 3;
+      // Resposta em PT não leva junto o fim da pergunta em JA
+      if (kp[j0] === 'a') for (let k = 0; k < n; k++) if (kj[i0 + k] === 'q') x += 3;
+      // Pergunta com pergunta (no começo da linha)
+      if (kj[i0] === 'q' && kp[j0] === 'q') x -= 1;
+      else if ((kj[i0] === 'q') !== (kp[j0] === 'q')) x += 1;
+      return x;
+    };
+
+    const INF = 1e18;
+    const D = Array.from({ length: I + 1 }, () => new Float64Array(J + 1).fill(INF));
+    const B = Array.from({ length: I + 1 }, () => new Int8Array(J + 1).fill(-1));
+    D[0][0] = 0;
+    for (let i = 0; i <= I; i++) {
+      for (let j = 0; j <= J; j++) {
+        if (i === 0 && j === 0) continue;
+        for (let k = 0; k < BEADS.length; k++) {
+          const [n, m, pen] = BEADS[k];
+          if (i < n || j < m) continue;
+          const prev = D[i - n][j - m];
+          if (prev >= INF) continue;
+          let x = cost(i - n, n, j - m, m);
+          if (x === null) x = (n === 0 && (kp[j - 1] === 'q' || kp[j - 1] === 'a')) ? 4 : 0;
+          const tot = prev + pen + x;
+          if (tot < D[i][j]) { D[i][j] = tot; B[i][j] = k; }
+        }
+      }
+    }
+    const rows = [];
+    let i = I, j = J;
+    while (i > 0 || j > 0) {
+      const [n, m] = BEADS[B[i][j]];
+      const r = { ja: [], pt: [] };
+      for (let k = i - n; k < i; k++) r.ja.push(k);
+      for (let k = j - m; k < j; k++) r.pt.push(k);
+      rows.push(r);
+      i -= n; j -= m;
+    }
+    return rows.reverse();
+  }
+
+  // ─── Capítulo inteiro ───────────────────────────────────────
+  /**
+   * item: registro do capítulo (content, content_ptbr)
+   * sub: entrada do shinchi_index (topics[].topic_ja)
+   * → { headerPt, topics: [{ num, titleJa, titlePt, ja:[], pt:[], rows:[] }], missingJa:[] }
+   */
+  function buildChapter(item, sub) {
+    const pt = splitPtTopics(item.content_ptbr || '');
+    const nums = pt.topics.map(t => t.num).filter(Boolean);
+    const ja = splitJaTopics(item.content || '', nums);
+    const topicsIdx = (sub && sub.topics) || [];
+    const missingJa = [];
+    const topics = pt.topics.map((t, k) => {
+      const block = ja.blocks[t.num];
+      if (block == null) missingJa.push(t.num);
+      const tj = topicsIdx[k] ? topicsIdx[k].topic_ja : '';
+      const jp = block == null ? { title: '', paras: [] } : jaParas(block, tj);
+      const pp = ptParas(t.body);
+      return {
+        num: t.num,
+        titleJa: jp.title || tj,
+        titlePt: t.title,
+        ja: jp.paras,
+        pt: pp,
+        rows: alignParas(jp.paras, pp),
+      };
+    });
+    return { headerPt: pt.header.trim(), headerJa: ja.header, topics, missingJa };
+  }
+
+  const api = { splitPtTopics, splitJaTopics, jaParas, ptParas, alignParas, buildChapter, stripMd, ptKind, jaKind };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.RevisaoAlign = api;
+})(typeof window !== 'undefined' ? window : globalThis);

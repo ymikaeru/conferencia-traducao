@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Conferência da tradução — Mioshie Zenshu</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=Noto+Serif+JP:wght@400;600&display=swap">
+  <link rel="stylesheet" href="css/revisao.css?v=1">
+  <link rel="icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Conferência">
+  <meta name="theme-color" content="#8B6500">
+  <script>window.REVISAO_CONFIG = {"github": {"owner": "ymikaeru", "repo": "new_mioshie_zenshu", "dataRef": "main", "notesBranch": "revisao-anotacoes", "notesPath": "revisao/sugestoes.json"}};</script>
+
+  <script>
+    (function () {
+      var t = localStorage.getItem('site_theme') || 'light';
+      document.documentElement.setAttribute('data-theme', t);
+      var f = localStorage.getItem('revisao_fonte');
+      if (f) document.documentElement.style.setProperty('--rv-font', f + 'px');
+    })();
+  </script>
+  <script src="js/revisao-align.js?v=1" defer></script>
+  <script src="js/revisao-github.js?v=1" defer></script>
+  <script src="js/revisao.js?v=1" defer></script>
+</head>
+
+<body>
+  <header class="rv-top">
+    <button class="rv-icon-btn" id="rvMenuBtn" aria-label="Mostrar ou esconder o índice" title="Índice">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <a class="rv-brand" href="index.html" title="Voltar ao site">
+      <span class="rv-brand-ja">神智之光</span>
+      <span class="rv-brand-pt">Conferência · Shinchi no Hikari</span>
+    </a>
+
+    <nav class="rv-chapnav" aria-label="Capítulos">
+      <button class="rv-icon-btn" id="rvPrev" aria-label="Capítulo anterior" title="Capítulo anterior (Alt+←)">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="rv-where" id="rvWhere">—</div>
+      <button class="rv-icon-btn" id="rvNext" aria-label="Próximo capítulo" title="Próximo capítulo (Alt+→)">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </nav>
+
+    <div class="rv-tools">
+      <span class="rv-save" id="rvSave" title="">…</span>
+      <div class="rv-seg" role="group" aria-label="Tamanho do texto">
+        <button id="rvFontDown" aria-label="Diminuir texto" title="Diminuir texto">A−</button>
+        <button id="rvFontUp" aria-label="Aumentar texto" title="Aumentar texto">A+</button>
+      </div>
+      <button class="rv-btn-ghost" id="rvSwap" title="Trocar os lados (japonês / português)">⇄ Lados</button>
+      <button class="rv-btn-ghost" id="rvTheme" title="Tema claro / escuro">◐</button>
+      <button class="rv-btn" id="rvPanelBtn" aria-controls="rvPanel" aria-expanded="false">
+        Anotações <span class="rv-count" id="rvCount">0</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="rv-layout">
+    <aside class="rv-side" id="rvSide" aria-label="Índice">
+      <label class="rv-side-label" for="rvVol">Volume</label>
+      <select id="rvVol" class="rv-select"></select>
+      <div class="rv-vol-progress" id="rvVolProgress"></div>
+      <div class="rv-side-list" id="rvChapters"></div>
+    </aside>
+
+    <main class="rv-main" id="rvMain">
+      <div class="rv-colhead" id="rvColHead">
+        <div class="rv-colhead-ja">日本語</div>
+        <div class="rv-colhead-pt">Português</div>
+      </div>
+      <div id="rvContent" class="rv-content">
+        <p class="rv-loading">Carregando…</p>
+      </div>
+    </main>
+
+    <aside class="rv-panel" id="rvPanel" aria-label="Anotações" hidden>
+      <div class="rv-panel-head">
+        <div class="rv-tabs" role="tablist">
+          <button role="tab" class="is-on" data-tab="notas">Anotações</button>
+          <button role="tab" data-tab="conceitos">Conceitos</button>
+        </div>
+        <button class="rv-icon-btn" id="rvPanelClose" aria-label="Fechar painel">✕</button>
+      </div>
+      <div class="rv-panel-filters" id="rvFilters">
+        <select id="rvFScope" class="rv-select rv-select-sm" aria-label="Onde">
+          <option value="cap">Este capítulo</option>
+          <option value="vol">Este volume</option>
+          <option value="all">Livro inteiro</option>
+        </select>
+        <select id="rvFType" class="rv-select rv-select-sm" aria-label="Tipo">
+          <option value="">Todos os tipos</option>
+          <option value="sugestao">Sugestões</option>
+          <option value="conceito">Conceitos</option>
+          <option value="comentario">Comentários</option>
+        </select>
+        <select id="rvFStatus" class="rv-select rv-select-sm" aria-label="Situação">
+          <option value="pendente">Pendentes</option>
+          <option value="">Todas</option>
+          <option value="aplicada">Aplicadas</option>
+          <option value="recusada">Recusadas</option>
+        </select>
+      </div>
+      <div class="rv-panel-list" id="rvPanelList"></div>
+      <div class="rv-panel-foot">
+        <button class="rv-btn-ghost" id="rvExport" title="Baixar todas as anotações num arquivo .json">Exportar</button>
+        <label class="rv-btn-ghost" title="Juntar anotações de um arquivo .json">
+          Importar <input type="file" id="rvImport" accept="application/json,.json" hidden>
+        </label>
+        <button class="rv-btn-ghost rv-disconnect" id="rvDisconnect" hidden title="Apagar o token deste aparelho">Desconectar</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Barra que aparece ao selecionar texto -->
+  <div class="rv-selbar" id="rvSelBar" hidden>
+    <button data-act="sugestao" title="Propor outra redação para o trecho">✎ Sugerir</button>
+    <button data-act="conceito" title="Registrar um conceito que se perde na tradução">◈ Conceito</button>
+    <button data-act="comentario" title="Deixar uma observação ou dúvida">✱ Comentário</button>
+  </div>
+
+  <!-- Formulário de anotação -->
+  <div class="rv-pop" id="rvPop" role="dialog" aria-modal="false" aria-labelledby="rvPopTitle" hidden>
+    <form id="rvForm" autocomplete="off">
+      <div class="rv-pop-head">
+        <div class="rv-pop-types" role="radiogroup" aria-label="Tipo de anotação">
+          <label><input type="radio" name="tipo" value="sugestao"> Sugestão</label>
+          <label><input type="radio" name="tipo" value="conceito"> Conceito</label>
+          <label><input type="radio" name="tipo" value="comentario"> Comentário</label>
+        </div>
+        <button type="button" class="rv-icon-btn" data-close aria-label="Fechar">✕</button>
+      </div>
+      <h2 class="rv-pop-title" id="rvPopTitle"></h2>
+      <blockquote class="rv-pop-quote" id="rvPopQuote"></blockquote>
+
+      <div class="rv-f" data-for="sugestao">
+        <label for="rvProposta">Nova redação</label>
+        <textarea id="rvProposta" name="proposta" rows="3"></textarea>
+      </div>
+
+      <div class="rv-f-row" data-for="conceito">
+        <div class="rv-f">
+          <label for="rvTermo">Termo em japonês</label>
+          <input id="rvTermo" name="termo" lang="ja" placeholder="浪人">
+        </div>
+        <div class="rv-f">
+          <label for="rvLeitura">Leitura</label>
+          <input id="rvLeitura" name="leitura" placeholder="rōnin">
+        </div>
+      </div>
+      <div class="rv-f" data-for="conceito">
+        <label for="rvExplic">O que se perde na tradução</label>
+        <textarea id="rvExplic" name="explicacao" rows="4" placeholder="Samurai sem senhor; vagava sem vínculo nem posição…"></textarea>
+      </div>
+      <label class="rv-check" data-for="conceito" id="rvAddParenWrap">
+        <input type="checkbox" id="rvAddParen" name="addParen">
+        <span>Sugerir também no texto: <em id="rvParenPreview"></em></span>
+      </label>
+
+      <div class="rv-f">
+        <label for="rvNota" id="rvNotaLabel">Observação</label>
+        <textarea id="rvNota" name="nota" rows="2"></textarea>
+      </div>
+
+      <div class="rv-pop-status" id="rvPopStatus" hidden>
+        <label for="rvStatus">Situação</label>
+        <select id="rvStatus" name="status" class="rv-select rv-select-sm">
+          <option value="pendente">Pendente</option>
+          <option value="aplicada">Aplicada</option>
+          <option value="recusada">Recusada</option>
+        </select>
+      </div>
+
+      <div class="rv-pop-foot">
+        <button type="button" class="rv-btn-danger" id="rvDelete" hidden>Excluir</button>
+        <span class="rv-pop-hint">⌘↵ salva · Esc fecha</span>
+        <button type="submit" class="rv-btn">Salvar</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="rv-toast" id="rvToast" role="status" aria-live="polite" hidden></div>
+</body>
+
+</html>

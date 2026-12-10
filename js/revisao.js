@@ -1,0 +1,1097 @@
+/* =============================================================
+   revisao.js — Conferência da tradução do Shinchi no Hikari
+   Japonês e português lado a lado, parágrafo a parágrafo, com
+   sugestões de tradução, conceitos e comentários.
+
+   As anotações ficam em revisao/sugestoes.json quando a página é
+   aberta pelo servidor da conferência (scripts/revisao_servidor.py,
+   ou REVISAR.command). Fora dele, ficam só no navegador
+   (localStorage) e podem ser exportadas num arquivo .json.
+   ============================================================= */
+(function () {
+  'use strict';
+
+  const A = window.RevisaoAlign;
+  // Na versão publicada (GitHub Pages), o index.html define REVISAO_CONFIG.github
+  const CFG = window.REVISAO_CONFIG || {};
+  const LS_TOKEN = 'revisao_gh_token';
+  const LS_DOC = 'revisao_shinchi_doc_v1';
+  const LS_POS = 'revisao_shinchi_pos';
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+
+  const S = {
+    idx: null, labels: null, idToPart: null, srcToId: null,
+    parts: {},
+    chapters: [],          // [{ cid, vol, sub, k }] na ordem do livro
+    cur: null,             // { cid, vol, sub, ch }
+    doc: emptyDoc(),
+    mode: 'local',         // 'file' (servidor local) | 'github' (repositório) | 'local' (navegador)
+    gh: null,              // { api, cfg, sha (commit dos dados), notesSha, branchOk }
+    saveTimer: null,
+    saving: false,
+    form: null,            // estado do formulário aberto
+    sel: null,             // seleção atual
+    found: new Map(),      // id → o trecho foi achado no texto atual?
+  };
+
+  function emptyDoc() {
+    return { versao: 1, obra: 'shinchi', atualizado: null, itens: [], conferidos: {}, removidos: [] };
+  }
+
+  // ─── Utilidades ─────────────────────────────────────────────
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  const pad3 = n => String(n).padStart(3, '0');
+  const nowIso = () => new Date().toISOString();
+  const uid = () => 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  async function getJSON(path) {
+    if (S.mode === 'github') return ghData(path);
+    // "?revisao" faz o service worker do site deixar passar (dado sempre novo)
+    const r = await fetch(path + (path.includes('?') ? '&' : '?') + 'revisao=1', { cache: 'no-cache' });
+    if (!r.ok) throw new Error(path + ': ' + r.status);
+    return r.json();
+  }
+
+  // Dados lidos do repositório pelo GitHub. Guardados no aparelho por commit:
+  // o mesmo arquivo só é baixado de novo quando o main muda.
+  const GH_CACHE = 'revisao-dados';
+  async function ghData(path) {
+    const key = `https://revisao-cache.invalid/${S.gh.sha}/${path}`;
+    let cache = null;
+    try {
+      cache = await caches.open(GH_CACHE);
+      const hit = await cache.match(key);
+      if (hit) return hit.json();
+    } catch (e) { cache = null; }
+    const text = await S.gh.api.raw(path, S.gh.sha);
+    if (cache) cache.put(key, new Response(text, { headers: { 'Content-Type': 'application/json' } })).catch(() => {});
+    return JSON.parse(text);
+  }
+
+  async function ghCleanCache() {
+    try {
+      const cache = await caches.open(GH_CACHE);
+      for (const req of await cache.keys()) if (!req.url.includes('/' + S.gh.sha + '/')) cache.delete(req);
+    } catch (e) { /* sem Cache Storage */ }
+  }
+
+  function toast(msg, ms = 2200) {
+    const t = $('#rvToast');
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { t.hidden = true; }, ms);
+  }
+
+  // Markdown de uma linha → HTML (negrito, itálico, rótulo de pergunta/resposta)
+  function inlineMd(md) {
+    let s = esc(md);
+    s = s.replace(/^\*{1,2}((?:Pergunta|Indagação|Questão|Resposta|Esclarecimento|Meishu[- ]?Sama|Nota)[^*:]{0,24}:)\*{1,2}\s*/, (m, lab) => {
+      const isA = /^(Resposta|Esclarecimento|Meishu)/.test(lab);
+      return `<span class="rv-label${isA ? ' is-a' : ''}">${lab.replace(/:$/, '')}</span>`;
+    });
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    return s.replace(/\n/g, '<br>');
+  }
+
+  // ─── Dados do livro ─────────────────────────────────────────
+  async function loadBook() {
+    const [idx, labels, idToPart, srcToId] = await Promise.all([
+      getJSON('data/shinchi_index.json'),
+      getJSON('data/shinchi_labels.json').catch(() => ({})),
+      getJSON('data/teachings/id_to_part.json'),
+      getJSON('data/teachings/source_file_to_id.json'),
+    ]);
+    Object.assign(S, { idx, labels, idToPart, srcToId });
+    const vols = Object.keys(idx).map(Number).sort((a, b) => a - b);
+    for (const v of vols) {
+      idx[v].sub_categories.forEach((sub, k) => {
+        const cid = srcToId[sub.href.split('/').pop()];
+        if (cid) S.chapters.push({ cid, vol: v, sub, k });
+      });
+    }
+  }
+
+  async function loadItem(cid) {
+    const part = S.idToPart[cid];
+    if (!part) throw new Error('capítulo sem arquivo: ' + cid);
+    if (!S.parts[part]) S.parts[part] = getJSON('data/teachings/' + part);
+    const arr = await S.parts[part];
+    return arr.find(x => x.id === cid);
+  }
+
+  const volTitlePt = v => (S.labels[v] && S.labels[v].cat_title_pt) || '';
+  const volTitleJa = v => S.idx[v].cat_title_ja || '';
+  function chapInfo(cid) { return S.chapters.find(c => c.cid === cid); }
+
+  // ─── Anotações: guardar e carregar ──────────────────────────
+  // Onde a página está aberta?
+  //  · servidor da conferência (REVISAR.command) → grava em revisao/sugestoes.json
+  //  · GitHub Pages (com token) → lê os textos e grava as anotações no repositório
+  //  · qualquer outro lugar → anotações só no navegador
+  async function detectMode() {
+    try {
+      const r = await fetch('api/revisao', { cache: 'no-store' });
+      if (r.ok && (r.headers.get('content-type') || '').includes('json')) { S.mode = 'file'; return 'ok'; }
+    } catch (e) { /* sem servidor */ }
+    if (CFG.github) {
+      const token = localStorage.getItem(LS_TOKEN);
+      if (!token) return 'token';
+      const api = window.RevisaoGitHub.client({ owner: CFG.github.owner, repo: CFG.github.repo, token });
+      S.gh = { api, cfg: CFG.github, sha: null, notesSha: null, branchOk: false };
+      S.mode = 'github';
+      try {
+        S.gh.sha = await api.headSha(CFG.github.dataRef);
+      } catch (e) {
+        if (e.status === 401 || e.status === 403 || e.status === 404) return 'token-bad';
+        throw e;
+      }
+      ghCleanCache();
+      return 'ok';
+    }
+    S.mode = 'local';
+    return 'ok';
+  }
+
+  function readLocal() {
+    try { return JSON.parse(localStorage.getItem(LS_DOC) || 'null'); } catch (e) { return null; }
+  }
+
+  async function loadDoc() {
+    const local = readLocal();
+    if (S.mode === 'file' || S.mode === 'github') {
+      if (S.mode === 'file') {
+        S.doc = normalizeDoc(await (await fetch('api/revisao', { cache: 'no-store' })).json());
+      } else {
+        const g = S.gh.cfg;
+        const f = await S.gh.api.readFile(g.notesPath, g.notesBranch);
+        S.doc = f ? normalizeDoc(JSON.parse(f.text)) : emptyDoc();
+        S.gh.notesSha = f ? f.sha : null;
+      }
+      if (local && local.dirty && local.doc && local.mode === S.mode) {
+        S.doc = mergeDocs(S.doc, normalizeDoc(local.doc));
+        scheduleSave(0);
+        toast('Anotações que não tinham sido gravadas foram juntadas.');
+      }
+      setSaveState('saved');
+      return;
+    }
+    if (local && local.doc) S.doc = normalizeDoc(local.doc);
+    else {
+      try { S.doc = normalizeDoc(await getJSON('revisao/sugestoes.json')); } catch (e) { S.doc = emptyDoc(); }
+    }
+    setSaveState('local');
+  }
+
+  function normalizeDoc(d) {
+    const doc = Object.assign(emptyDoc(), d || {});
+    doc.itens = Array.isArray(doc.itens) ? doc.itens : [];
+    doc.conferidos = doc.conferidos && typeof doc.conferidos === 'object' ? doc.conferidos : {};
+    doc.removidos = Array.isArray(doc.removidos) ? doc.removidos : [];
+    return doc;
+  }
+
+  function mergeDocs(a, b) {
+    const removed = new Set([...a.removidos, ...b.removidos]);
+    const byId = new Map();
+    for (const it of [...a.itens, ...b.itens]) {
+      if (removed.has(it.id)) continue;
+      const old = byId.get(it.id);
+      if (!old || (it.atualizado || '') > (old.atualizado || '')) byId.set(it.id, it);
+    }
+    const conf = Object.assign({}, a.conferidos);
+    for (const [cid, list] of Object.entries(b.conferidos)) {
+      conf[cid] = Array.from(new Set([...(conf[cid] || []), ...list])).sort((x, y) => x - y);
+    }
+    return Object.assign(emptyDoc(), a, { itens: [...byId.values()], conferidos: conf, removidos: [...removed] });
+  }
+
+  function writeLocal(dirty) {
+    try { localStorage.setItem(LS_DOC, JSON.stringify({ doc: S.doc, dirty, mode: S.mode })); } catch (e) { /* cheio */ }
+  }
+
+  function persist() {
+    S.doc.atualizado = nowIso();
+    writeLocal(true);
+    if (S.mode === 'file') scheduleSave(500);
+    if (S.mode === 'github') scheduleSave(2500); // cada gravação é um commit: junta as edições
+    updateCounts();
+  }
+
+  function scheduleSave(ms) {
+    clearTimeout(S.saveTimer);
+    setSaveState('saving');
+    S.saveTimer = setTimeout(saveNow, ms);
+  }
+
+  function flushSave() {
+    if (!S.saveTimer || S.saving) return;
+    clearTimeout(S.saveTimer);
+    saveNow();
+  }
+
+  async function saveNow() {
+    S.saveTimer = null;
+    if (S.saving) { scheduleSave(400); return; }
+    S.saving = true;
+    try {
+      if (S.mode === 'file') {
+        const r = await fetch('api/revisao', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(S.doc),
+        });
+        if (!r.ok) throw new Error(r.status);
+      } else if (S.mode === 'github') {
+        await ghSave();
+      }
+      writeLocal(false);
+      setSaveState('saved');
+    } catch (e) {
+      setSaveState('error');
+      toast(S.mode === 'github'
+        ? `Não consegui gravar no GitHub (${e.message}). A anotação ficou guardada neste aparelho e vai na próxima gravação.`
+        : 'Não consegui gravar no arquivo. A anotação ficou guardada neste navegador.', 5000);
+    } finally { S.saving = false; }
+  }
+
+  async function ghSave() {
+    const g = S.gh.cfg;
+    if (!S.gh.branchOk) { await S.gh.api.ensureBranch(g.notesBranch, g.dataRef); S.gh.branchOk = true; }
+    const msg = () => `conferência: ${S.doc.itens.length} anotações`;
+    try {
+      S.gh.notesSha = await S.gh.api.writeFile(g.notesPath, g.notesBranch, JSON.stringify(S.doc, null, 1) + '\n', S.gh.notesSha, msg());
+    } catch (e) {
+      if (!e.conflict) throw e;
+      // Outro aparelho gravou antes: junta as duas versões e grava de novo
+      const f = await S.gh.api.readFile(g.notesPath, g.notesBranch);
+      if (f) { S.doc = mergeDocs(normalizeDoc(JSON.parse(f.text)), S.doc); S.gh.notesSha = f.sha; }
+      S.gh.notesSha = await S.gh.api.writeFile(g.notesPath, g.notesBranch, JSON.stringify(S.doc, null, 1) + '\n', S.gh.notesSha, msg());
+      if (S.cur && S.cur.ch) { decorateAll(); renderSide(); renderPanel(); updateCounts(); }
+    }
+  }
+
+  function setSaveState(state) {
+    const el = $('#rvSave');
+    const where = S.mode === 'github' ? 'no GitHub' : 'no arquivo';
+    const T = {
+      saved: ['file', 'Salvo ' + where],
+      saving: ['file', 'Salvando…'],
+      error: ['error', 'Não gravou'],
+      local: ['local', 'Só neste navegador'],
+    }[state];
+    el.className = 'rv-save is-' + T[0];
+    el.textContent = T[1];
+    el.title = state === 'local'
+      ? 'Aberta sem o servidor da conferência: as anotações ficam só neste navegador. Use Exportar para levá-las a outro lugar.'
+      : state === 'error' ? 'As anotações estão guardadas neste aparelho e serão enviadas na próxima gravação.'
+        : S.mode === 'github' ? `Anotações gravadas no repositório ${S.gh.cfg.owner}/${S.gh.cfg.repo}, branch ${S.gh.cfg.notesBranch}`
+          : 'Anotações gravadas em revisao/sugestoes.json';
+  }
+
+  // ─── Conectar ao GitHub (versão publicada) ──────────────────
+  function showConnect(bad) {
+    const g = CFG.github;
+    document.body.classList.add('is-connect');
+    $('#rvContent').innerHTML = `
+      <section class="rv-connect">
+        <h1>Conectar ao GitHub</h1>
+        <p>Os textos do Shinchi no Hikari ficam no repositório privado <b>${esc(g.owner)}/${esc(g.repo)}</b>.
+          Para abri-los aqui e gravar suas anotações lá, cole um token do GitHub. Ele fica guardado só neste aparelho.</p>
+        ${bad ? '<p class="rv-connect-err">O token guardado não abre o repositório (venceu ou foi revogado). Gere outro e cole abaixo.</p>' : ''}
+        <ol>
+          <li>Abra <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a> (já conectado à sua conta).</li>
+          <li>Em <i>Token name</i>, escreva “Conferência”. Em <i>Expiration</i>, escolha a validade que preferir.</li>
+          <li>Em <i>Repository access</i>, marque <i>Only select repositories</i> e escolha <b>${esc(g.repo)}</b>.</li>
+          <li>Em <i>Permissions → Repository permissions</i>, ponha <i>Contents</i> em <b>Read and write</b>.</li>
+          <li>Clique em <i>Generate token</i>, copie o token e cole aqui:</li>
+        </ol>
+        <form id="rvConnectForm" class="rv-connect-form" autocomplete="off">
+          <input type="password" id="rvToken" placeholder="github_pat_…" aria-label="Token do GitHub" required>
+          <button type="submit" class="rv-btn">Conectar</button>
+        </form>
+        <p class="rv-connect-msg" id="rvConnectMsg"></p>
+      </section>`;
+    $('#rvConnectForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const token = $('#rvToken').value.trim();
+      const msg = $('#rvConnectMsg');
+      if (!token) return;
+      msg.textContent = 'Verificando…';
+      try {
+        await window.RevisaoGitHub.client({ owner: g.owner, repo: g.repo, token }).check();
+        localStorage.setItem(LS_TOKEN, token);
+        location.reload();
+      } catch (err) {
+        msg.textContent = err.status === 401 ? 'Token inválido.'
+          : err.status === 404 || err.status === 403 ? `Esse token não tem acesso ao repositório ${g.repo}. Confira o passo 3.`
+            : 'Não consegui falar com o GitHub (' + err.message + '). Confira a internet.';
+      }
+    });
+    setTimeout(() => $('#rvToken') && $('#rvToken').focus(), 50);
+  }
+
+  async function disconnect() {
+    if (!confirm('Desconectar este aparelho? O token e os textos guardados aqui serão apagados (as anotações já gravadas continuam no repositório).')) return;
+    if (S.saveTimer) await saveNow();
+    localStorage.removeItem(LS_TOKEN);
+    localStorage.removeItem(LS_DOC);
+    try { await caches.delete(GH_CACHE); } catch (e) { /* sem Cache Storage */ }
+    location.reload();
+  }
+
+  // ─── Navegação ──────────────────────────────────────────────
+  function buildVolSelect() {
+    const sel = $('#rvVol');
+    sel.innerHTML = Object.keys(S.idx).map(Number).sort((a, b) => a - b).map(v =>
+      `<option value="${v}">${v} · ${esc(volTitleJa(v))} — ${esc(volTitlePt(v))}</option>`).join('');
+    sel.addEventListener('change', () => {
+      const first = S.chapters.find(c => c.vol === Number(sel.value));
+      if (first) openChapter(first.cid);
+    });
+  }
+
+  function renderSide() {
+    if (!S.cur) return;
+    const v = S.cur.vol;
+    $('#rvVol').value = String(v);
+    const chs = S.chapters.filter(c => c.vol === v);
+    let tot = 0, done = 0;
+    const html = chs.map(c => {
+      const n = c.sub.topics.length;
+      const d = (S.doc.conferidos[c.cid] || []).length;
+      tot += n; done += Math.min(d, n);
+      const notes = S.doc.itens.filter(it => it.capitulo === c.cid && it.status === 'pendente').length;
+      const on = c.cid === S.cur.cid;
+      let chips = '';
+      if (on && S.cur.ch) {
+        const conf = new Set(S.doc.conferidos[c.cid] || []);
+        const withNotes = new Set(S.doc.itens.filter(it => it.capitulo === c.cid && it.status === 'pendente').map(it => it.topico));
+        chips = `<div class="rv-topics">${S.cur.ch.topics.map(t =>
+          `<button class="rv-topic-chip${conf.has(t.num) ? ' is-done' : ''}${withNotes.has(t.num) ? ' has-notes' : ''}" data-go="t-${pad3(t.num)}" title="${esc(t.titlePt)}">${pad3(t.num)}</button>`).join('')}</div>`;
+      }
+      return `<button class="rv-chap${on ? ' is-on' : ''}${d >= n ? ' is-done' : ''}" data-cid="${c.cid}">
+          <span class="rv-chap-ja">${esc(c.sub.label_ja || '')}</span>
+          <span class="rv-chap-pt">${esc(c.sub.title_pt || c.cid)}</span>
+          <span class="rv-chap-meta">${d}/${n} conferidos${notes ? ` · ${notes} pendente${notes > 1 ? 's' : ''}` : ''}</span>
+        </button>${chips}`;
+    }).join('');
+    $('#rvChapters').innerHTML = html;
+    const pct = tot ? Math.round(done / tot * 100) : 0;
+    $('#rvVolProgress').innerHTML = `${done} de ${tot} tópicos conferidos (${pct}%)<div class="rv-bar"><i style="width:${pct}%"></i></div>`;
+  }
+
+  async function openChapter(cid, hash) {
+    const info = chapInfo(cid);
+    if (!info) { $('#rvContent').innerHTML = `<p class="rv-empty">Capítulo não encontrado: ${esc(cid)}</p>`; return; }
+    closeForm(); hideSelBar();
+    $('#rvContent').innerHTML = '<p class="rv-loading">Carregando…</p>';
+    S.cur = { cid, vol: info.vol, sub: info.sub, ch: null };
+    renderWhere();
+    let item;
+    try { item = await loadItem(cid); } catch (e) {
+      $('#rvContent').innerHTML = `<p class="rv-empty">Não consegui carregar o capítulo (${esc(e.message)}).</p>`; return;
+    }
+    if (S.cur.cid !== cid) return; // trocou de capítulo enquanto carregava
+    S.cur.ch = A.buildChapter(item, info.sub);
+    renderChapter();
+    renderSide();
+    renderPanel();
+    const url = new URL(location.href);
+    url.searchParams.set('cap', cid);
+    url.hash = hash || '';
+    history.replaceState(null, '', url);
+    localStorage.setItem(LS_POS, cid);
+    if (hash) goTo(hash.replace(/^#/, ''));
+    else window.scrollTo(0, 0);
+  }
+
+  function renderWhere() {
+    const c = S.cur;
+    const i = S.chapters.findIndex(x => x.cid === c.cid);
+    $('#rvWhere').innerHTML = `Vol. ${c.vol} · ${esc(volTitlePt(c.vol))} · <b>${esc(c.sub.title_pt || '')}</b>`;
+    $('#rvPrev').disabled = i <= 0;
+    $('#rvNext').disabled = i >= S.chapters.length - 1;
+    document.title = `${c.sub.title_pt || c.cid} — Conferência`;
+  }
+
+  function stepChapter(d) {
+    const i = S.chapters.findIndex(x => x.cid === S.cur.cid);
+    const n = S.chapters[i + d];
+    if (n) openChapter(n.cid);
+  }
+
+  function goTo(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ block: 'start' });
+    if (el.classList.contains('rv-row')) {
+      el.classList.remove('is-target'); void el.offsetWidth; el.classList.add('is-target');
+    }
+  }
+
+  // ─── Capítulo ───────────────────────────────────────────────
+  function renderChapter() {
+    const { ch, sub, vol, cid } = S.cur;
+    const conf = new Set(S.doc.conferidos[cid] || []);
+    let html = `<header class="rv-chapter-head">
+        <div class="ja">${esc(volTitleJa(vol))}　${esc(sub.label_ja || '')}</div>
+        <h1>${esc(sub.title_pt || '')}</h1>
+        <div class="meta">Volume ${vol} · ${esc(volTitlePt(vol))} · ${ch.topics.length} tópicos${S.mode === 'github' ? '' : ` ·
+          <a href="reader.html?pub=shinchi&id=${encodeURIComponent(cid)}" target="_blank" rel="noopener">abrir no leitor</a>`}</div>
+      </header>`;
+    if (ch.missingJa.length) {
+      html += `<p class="rv-empty">Tópicos sem o japonês correspondente: ${ch.missingJa.map(pad3).join(', ')}</p>`;
+    }
+    ch.topics.forEach((t, k) => {
+      const tid = 't-' + pad3(t.num);
+      const date = (sub.topics[k] && sub.topics[k].date) || '';
+      html += `<section class="rv-topic${conf.has(t.num) ? ' is-done' : ''}" id="${tid}" data-t="${t.num}">
+        <div class="rv-topic-head">
+          <div class="rv-topic-num">${pad3(t.num)}</div>
+          <div class="rv-cell rv-cell-ja"><p class="rv-text" lang="ja" data-side="ja" data-p="-1" data-t="${t.num}">${esc(t.titleJa)}</p></div>
+          <div class="rv-cell rv-cell-pt"><p class="rv-text" data-side="pt" data-p="-1" data-t="${t.num}">${inlineMd(t.titlePt)}</p></div>
+        </div>
+        <div class="rv-topic-tools">
+          <span class="rv-topic-date">${date ? esc(date) : ''}</span>
+          <span class="rv-topic-notes" data-notes="${t.num}"></span>
+          <label class="rv-done-toggle"><input type="checkbox" data-done="${t.num}"${conf.has(t.num) ? ' checked' : ''}> Conferido</label>
+        </div>`;
+      t.rows.forEach((r, ri) => { html += rowHtml(t, r, ri); });
+      html += '</section>';
+    });
+    const box = $('#rvContent');
+    box.innerHTML = html;
+    $$('.rv-text', box).forEach(el => { el._html = el.innerHTML; });
+    decorateAll();
+  }
+
+  function rowHtml(t, r, ri) {
+    const nj = r.ja.length, np = r.pt.length;
+    const isQ = r.pt.some(j => A.ptKind(t.pt[j]) === 'q') || (ri === 0 && r.ja.some(i => i === 0 && A.jaKind(t.ja[0]) === 'q'));
+    const isNote = r.ja.some(i => A.jaKind(t.ja[i]) === 'note') || r.pt.some(j => A.ptKind(t.pt[j]) === 'note');
+    const ratio = (nj !== 1 || np !== 1) && nj && np
+      ? `<span class="rv-ratio" title="${nj} parágrafo${nj > 1 ? 's' : ''} do japonês ↔ ${np} do português">${nj}:${np}</span>` : '';
+    const ja = nj ? r.ja.map(i => `<p class="rv-text" lang="ja" data-side="ja" data-p="${i}" data-t="${t.num}">${esc(t.ja[i])}</p>`).join('')
+      : '<span>Sem parágrafo correspondente no japonês</span>';
+    const pt = np ? r.pt.map(j => `<p class="rv-text" data-side="pt" data-p="${j}" data-t="${t.num}">${inlineMd(t.pt[j])}</p>`).join('')
+      : '<span>Sem tradução correspondente</span>';
+    return `<div class="rv-row${isQ ? ' is-q' : ''}${isNote ? ' is-note' : ''}" id="t-${pad3(t.num)}-r${ri}" data-t="${t.num}" data-r="${ri}">
+        <div class="rv-gutter">${ratio}<button class="rv-add" data-add="${ri}" title="Comentar este parágrafo" aria-label="Comentar este parágrafo">+</button></div>
+        <div class="rv-cell rv-cell-ja${nj ? '' : ' is-empty'}">${ja}</div>
+        <div class="rv-cell rv-cell-pt${np ? '' : ' is-empty'}">${pt}</div>
+        <div class="rv-row-notes" hidden></div>
+      </div>`;
+  }
+
+  // ─── Marcas no texto ────────────────────────────────────────
+  function textOf(el) { return el.textContent; }
+
+  function commonSuffix(a, b) { let n = 0; while (n < a.length && n < b.length && a[a.length - 1 - n] === b[b.length - 1 - n]) n++; return n; }
+  function commonPrefix(a, b) { let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++; return n; }
+
+  function locate(text, it) {
+    if (!it.trecho) return null;
+    const L = it.trecho.length;
+    let best = -1, bs = -1, i = text.indexOf(it.trecho);
+    while (i >= 0) {
+      const sc = commonSuffix(text.slice(0, i), it.antes || '') + commonPrefix(text.slice(i + L), it.depois || '');
+      if (sc > bs) { bs = sc; best = i; }
+      i = text.indexOf(it.trecho, i + 1);
+    }
+    return best < 0 ? null : [best, best + L];
+  }
+
+  // Envolve o intervalo [start, end) do texto de el em elementos criados por make()
+  function wrapRange(el, start, end, make) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const segs = [];
+    let pos = 0, node;
+    while ((node = walker.nextNode())) {
+      const len = node.nodeValue.length;
+      const a = Math.max(start, pos), b = Math.min(end, pos + len);
+      if (a < b) segs.push([node, a - pos, b - pos]);
+      pos += len;
+      if (pos >= end) break;
+    }
+    for (const [n, a, b] of segs) {
+      const r = document.createRange();
+      r.setStart(n, a); r.setEnd(n, b);
+      const w = make();
+      r.surroundContents(w);
+    }
+  }
+
+  function itemsAt(cid, t, side, p) {
+    return S.doc.itens.filter(it => it.capitulo === cid && it.topico === t && it.lado === side && it.paragrafo === p);
+  }
+
+  function conceptTerms() {
+    const seen = new Map();
+    for (const it of S.doc.itens) {
+      if (it.tipo !== 'conceito' || !it.termo || it.status === 'recusada') continue;
+      if (!seen.has(it.termo)) seen.set(it.termo, it);
+    }
+    return [...seen.values()].sort((a, b) => b.termo.length - a.termo.length);
+  }
+
+  function decorate(el, terms) {
+    if (el._html == null) return;
+    el.innerHTML = el._html;
+    const t = Number(el.dataset.t), side = el.dataset.side, p = Number(el.dataset.p);
+    const text = textOf(el);
+    const its = itemsAt(S.cur.cid, t, side, p);
+    // Comentários do parágrafo inteiro (sem trecho): ficam como etiquetas na linha
+    for (const it of its) {
+      if (!it.trecho) continue;
+      const at = locate(text, it);
+      S.found.set(it.id, !!at);
+      if (!at) continue;
+      wrapRange(el, at[0], at[1], () => {
+        const m = document.createElement('mark');
+        m.className = `rv-mk rv-mk-${it.tipo}${it.status !== 'pendente' ? ' is-closed' : ''}`;
+        m.dataset.id = it.id;
+        m.title = itemTooltip(it);
+        return m;
+      });
+    }
+    // Termos dos conceitos registrados, no japonês
+    if (side === 'ja' && terms.length) {
+      const txt = textOf(el);
+      const taken = [];
+      for (const c of terms) {
+        let i = txt.indexOf(c.termo);
+        while (i >= 0) {
+          const j = i + c.termo.length;
+          if (!taken.some(([a, b]) => i < b && j > a)) {
+            taken.push([i, j]);
+            wrapRange(el, i, j, () => {
+              const s = document.createElement('span');
+              s.className = 'rv-term';
+              s.title = `${c.termo}${c.leitura ? ' (' + c.leitura + ')' : ''}: ${c.explicacao || ''}`;
+              return s;
+            });
+          }
+          i = txt.indexOf(c.termo, j);
+        }
+      }
+    }
+  }
+
+  function itemTooltip(it) {
+    const tipo = { sugestao: 'Sugestão', conceito: 'Conceito', comentario: 'Comentário' }[it.tipo];
+    let s = tipo;
+    if (it.proposta) s += ': ' + it.proposta;
+    else if (it.tipo === 'conceito') s += ': ' + [it.termo, it.leitura].filter(Boolean).join(' · ');
+    if (it.nota) s += '\n' + it.nota;
+    return s;
+  }
+
+  function decorateAll() {
+    if (!S.cur || !S.cur.ch) return;
+    const terms = conceptTerms();
+    $$('#rvContent .rv-text').forEach(el => decorate(el, terms));
+    renderRowNotes();
+    updateTopicCounts();
+  }
+
+  function renderRowNotes() {
+    $$('#rvContent .rv-row').forEach(row => {
+      const box = $('.rv-row-notes', row);
+      const t = Number(row.dataset.t);
+      const ps = $$('.rv-text', row).map(el => [el.dataset.side, Number(el.dataset.p)]);
+      const its = S.doc.itens.filter(it => it.capitulo === S.cur.cid && it.topico === t && !it.trecho &&
+        ps.some(([s, p]) => s === it.lado && p === it.paragrafo));
+      box.hidden = !its.length;
+      box.innerHTML = its.map(it => `<button class="rv-row-note" data-id="${it.id}" title="${esc(itemTooltip(it))}">✱ ${esc(it.nota || it.proposta || '')}</button>`).join('');
+    });
+  }
+
+  function updateTopicCounts() {
+    $$('#rvContent [data-notes]').forEach(el => {
+      const t = Number(el.dataset.notes);
+      const n = S.doc.itens.filter(it => it.capitulo === S.cur.cid && it.topico === t && it.status === 'pendente').length;
+      el.textContent = n ? `${n} anotaç${n > 1 ? 'ões' : 'ão'} pendente${n > 1 ? 's' : ''}` : '';
+    });
+  }
+
+  function updateCounts() {
+    const n = S.doc.itens.filter(it => it.status === 'pendente').length;
+    $('#rvCount').textContent = n;
+  }
+
+  // ─── Seleção de texto ───────────────────────────────────────
+  function readSelection() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    const el = (range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement)
+      ?.closest('.rv-text');
+    if (!el || !$('#rvContent').contains(el)) return null;
+    const pre = document.createRange();
+    pre.setStart(el, 0); pre.setEnd(range.startContainer, range.startOffset);
+    let start = pre.toString().length;
+    let end = start + range.toString().length;
+    const text = textOf(el);
+    while (start < end && /\s/.test(text[start])) start++;
+    while (end > start && /\s/.test(text[end - 1])) end--;
+    if (end <= start) return null;
+    return {
+      el, rect: range.getBoundingClientRect(),
+      t: Number(el.dataset.t), side: el.dataset.side, p: Number(el.dataset.p),
+      trecho: text.slice(start, end),
+      antes: text.slice(Math.max(0, start - 40), start),
+      depois: text.slice(end, end + 40),
+    };
+  }
+
+  function showSelBar() {
+    const s = readSelection();
+    if (!s) { hideSelBar(); return; }
+    S.sel = s;
+    const bar = $('#rvSelBar');
+    bar.hidden = false;
+    const w = bar.offsetWidth, h = bar.offsetHeight;
+    const touch = matchMedia('(pointer: coarse)').matches;
+    let top = touch || s.rect.top < 110 ? s.rect.bottom + 10 : s.rect.top - h - 8;
+    let left = s.rect.left + s.rect.width / 2 - w / 2;
+    left = Math.max(8, Math.min(left, innerWidth - w - 8));
+    bar.style.top = (top + scrollY) + 'px';
+    bar.style.left = (left + scrollX) + 'px';
+  }
+
+  function hideSelBar() { $('#rvSelBar').hidden = true; }
+
+  // ─── Formulário ─────────────────────────────────────────────
+  function openForm(opts) {
+    hideSelBar();
+    const pop = $('#rvPop'), f = $('#rvForm');
+    f.reset();
+    const it = opts.item || null;
+    const a = it || opts.anchor;
+    S.form = { item: it, anchor: a, rect: opts.rect, dirty: false, parenTouched: false };
+    const tipo = it ? it.tipo : opts.tipo;
+    f.tipo.value = tipo;
+
+    const info = chapInfo(a.capitulo);
+    const where = `Vol. ${a.volume} · ${info ? info.sub.label_ja || '' : a.capitulo} · tópico ${pad3(a.topico)} · ${a.paragrafo < 0 ? 'título' : '§' + (a.paragrafo + 1)} · ${a.lado === 'ja' ? 'japonês' : 'português'}`;
+    $('#rvPopTitle').textContent = (it ? 'Editar anotação · ' : '') + where;
+    const q = $('#rvPopQuote');
+    q.textContent = a.trecho || '(parágrafo inteiro)';
+    q.lang = a.lado === 'ja' ? 'ja' : 'pt';
+
+    f.proposta.value = it ? (it.proposta || '') : (a.lado === 'pt' ? a.trecho : '');
+    f.termo.value = it ? (it.termo || '') : (a.lado === 'ja' ? a.trecho : '');
+    f.leitura.value = it ? (it.leitura || '') : '';
+    f.explicacao.value = it ? (it.explicacao || '') : '';
+    f.nota.value = it ? (it.nota || '') : '';
+    f.addParen.checked = !!(it && it.tipo === 'conceito' && it.proposta);
+    S.form.parenTouched = !!(it && it.proposta);
+    $('#rvPopStatus').hidden = !it;
+    if (it) f.status.value = it.status;
+    $('#rvDelete').hidden = !it;
+    syncFormType();
+
+    pop.hidden = false;
+    placePop(opts.rect);
+    const focusEl = tipo === 'sugestao' ? f.proposta : tipo === 'conceito' ? (f.termo.value ? f.explicacao : f.termo) : f.nota;
+    focusEl.focus();
+    if (focusEl === f.proposta) { const L = f.proposta.value.length; f.proposta.setSelectionRange(L, L); }
+  }
+
+  function placePop(rect) {
+    const pop = $('#rvPop');
+    // Tablet / celular: formulário fixo no alto da tela (o teclado não o cobre)
+    const sheet = matchMedia('(pointer: coarse)').matches;
+    pop.classList.toggle('is-sheet', sheet);
+    if (sheet) { pop.style.left = ''; pop.style.top = ''; return; }
+    const w = pop.offsetWidth, h = pop.offsetHeight;
+    let left = Math.max(12, Math.min(rect.left, innerWidth - w - 12));
+    let top = rect.bottom + 10;
+    if (top + h > innerHeight - 10 && rect.top - h - 10 > 10) top = rect.top - h - 10;
+    if (top + h > innerHeight - 10) top = Math.max(10, innerHeight - h - 10);
+    pop.style.left = (left + scrollX) + 'px';
+    pop.style.top = (top + scrollY) + 'px';
+  }
+
+  function syncFormType() {
+    const f = $('#rvForm');
+    const tipo = f.tipo.value;
+    const a = S.form.anchor;
+    $$('#rvForm [data-for]').forEach(el => { el.hidden = el.dataset.for !== tipo; });
+    // No conceito, a nova redação só aparece se a opção estiver marcada
+    const showParen = tipo === 'conceito' && a.lado === 'pt' && !!a.trecho;
+    $('#rvAddParenWrap').hidden = !showParen;
+    const propWrap = $('#rvProposta').closest('.rv-f');
+    if (tipo === 'conceito') propWrap.hidden = !(showParen && f.addParen.checked);
+    if (tipo === 'sugestao' && !f.proposta.value && a.lado === 'pt') f.proposta.value = a.trecho;
+    $('#rvNotaLabel').textContent = tipo === 'comentario' ? 'Comentário' : 'Observação (opcional)';
+    updateParen();
+  }
+
+  function parenText() {
+    const f = $('#rvForm');
+    const inner = [f.leitura.value.trim(), f.termo.value.trim()].filter(Boolean).join(' ');
+    return inner ? `${S.form.anchor.trecho} (${inner})` : S.form.anchor.trecho;
+  }
+
+  function updateParen() {
+    const f = $('#rvForm');
+    $('#rvParenPreview').textContent = parenText();
+    if (f.tipo.value === 'conceito' && f.addParen.checked && !S.form.parenTouched) f.proposta.value = parenText();
+  }
+
+  function closeForm(force) {
+    const pop = $('#rvPop');
+    if (pop.hidden) return true;
+    if (!force && S.form && S.form.dirty && !confirm('Descartar esta anotação?')) return false;
+    pop.hidden = true;
+    S.form = null;
+    $$('mark.rv-mk.is-focus').forEach(m => m.classList.remove('is-focus'));
+    return true;
+  }
+
+  function submitForm(e) {
+    if (e) e.preventDefault();
+    const f = $('#rvForm');
+    const tipo = f.tipo.value;
+    const a = S.form.anchor;
+    const val = {
+      tipo,
+      proposta: f.proposta.value.trim(),
+      termo: f.termo.value.trim(),
+      leitura: f.leitura.value.trim(),
+      explicacao: f.explicacao.value.trim(),
+      nota: f.nota.value.trim(),
+    };
+    if (tipo !== 'sugestao' && !(tipo === 'conceito' && f.addParen.checked)) val.proposta = '';
+    if (tipo !== 'conceito') { val.termo = ''; val.leitura = ''; val.explicacao = ''; }
+    if (tipo === 'sugestao' && (!val.proposta || val.proposta === a.trecho)) {
+      toast(a.trecho ? 'Escreva a nova redação (diferente do trecho atual).' : 'Escreva a nova redação.'); f.proposta.focus(); return;
+    }
+    if (tipo === 'conceito' && !val.termo && !val.explicacao) { toast('Indique o termo ou a explicação.'); f.termo.focus(); return; }
+    if (tipo === 'comentario' && !val.nota) { toast('Escreva o comentário.'); f.nota.focus(); return; }
+    for (const k of Object.keys(val)) if (val[k] === '' && k !== 'tipo') delete val[k];
+
+    let it = S.form.item;
+    if (it) {
+      for (const k of ['proposta', 'termo', 'leitura', 'explicacao', 'nota']) delete it[k];
+      Object.assign(it, val, { status: f.status.value, atualizado: nowIso() });
+    } else {
+      it = Object.assign({
+        id: uid(), status: 'pendente',
+        capitulo: a.capitulo, volume: a.volume, topico: a.topico, lado: a.lado, paragrafo: a.paragrafo,
+        trecho: a.trecho, antes: a.antes, depois: a.depois,
+      }, val, { criado: nowIso(), atualizado: nowIso() });
+      S.doc.itens.push(it);
+    }
+    S.form.dirty = false;
+    closeForm(true);
+    window.getSelection()?.removeAllRanges();
+    persist();
+    decorateAll(); renderSide(); renderPanel();
+    toast(S.mode === 'local' ? 'Anotação salva neste navegador' : 'Anotação salva');
+  }
+
+  function deleteItem() {
+    const it = S.form && S.form.item;
+    if (!it || !confirm('Excluir esta anotação?')) return;
+    S.doc.itens = S.doc.itens.filter(x => x.id !== it.id);
+    S.doc.removidos.push(it.id);
+    closeForm(true);
+    persist();
+    decorateAll(); renderSide(); renderPanel();
+    toast('Anotação excluída');
+  }
+
+  function editItem(id, anchorEl) {
+    const it = S.doc.itens.find(x => x.id === id);
+    if (!it) return;
+    const rect = (anchorEl || document.body).getBoundingClientRect();
+    $$('mark.rv-mk.is-focus').forEach(m => m.classList.remove('is-focus'));
+    $$(`mark.rv-mk[data-id="${id}"]`).forEach(m => m.classList.add('is-focus'));
+    openForm({ item: it, rect });
+  }
+
+  function anchorFromSel(s) {
+    return {
+      capitulo: S.cur.cid, volume: S.cur.vol, topico: s.t, lado: s.side, paragrafo: s.p,
+      trecho: s.trecho, antes: s.antes, depois: s.depois,
+    };
+  }
+
+  // ─── Painel de anotações ────────────────────────────────────
+  function chapOrder(cid) { return S.chapters.findIndex(c => c.cid === cid); }
+
+  function renderPanel() {
+    const panel = $('#rvPanel');
+    if (panel.hidden || !S.cur) return;
+    const tab = $('.rv-tabs .is-on').dataset.tab;
+    $('#rvFilters').hidden = tab !== 'notas';
+    const list = $('#rvPanelList');
+    if (tab === 'conceitos') { list.innerHTML = conceptsHtml(); return; }
+
+    const scope = $('#rvFScope').value, type = $('#rvFType').value, status = $('#rvFStatus').value;
+    let its = S.doc.itens.filter(it =>
+      (scope === 'all' || (scope === 'vol' ? it.volume === S.cur.vol : it.capitulo === S.cur.cid)) &&
+      (!type || it.tipo === type) && (!status || it.status === status));
+    its.sort((a, b) => chapOrder(a.capitulo) - chapOrder(b.capitulo) || a.topico - b.topico ||
+      (a.lado === b.lado ? 0 : a.lado === 'ja' ? -1 : 1) || a.paragrafo - b.paragrafo);
+    if (!its.length) {
+      list.innerHTML = `<p class="rv-empty">Nenhuma anotação${status === 'pendente' ? ' pendente' : ''} ${scope === 'cap' ? 'neste capítulo' : scope === 'vol' ? 'neste volume' : 'no livro'}.<br><br>
+        Selecione um trecho do texto para sugerir outra tradução, registrar um conceito ou deixar um comentário.</p>`;
+      return;
+    }
+    list.innerHTML = its.map(it => {
+      const info = chapInfo(it.capitulo);
+      const where = `${scope !== 'cap' ? `Vol. ${it.volume} · ${esc(info ? info.sub.label_ja || '' : it.capitulo)} · ` : ''}${pad3(it.topico)} · ${it.paragrafo < 0 ? 'título' : '§' + (it.paragrafo + 1)}${it.lado === 'ja' ? ' · JA' : ''}`;
+      const st = { pendente: 'pendente', aplicada: 'aplicada', recusada: 'recusada' }[it.status];
+      let body = '';
+      const tclass = it.lado === 'ja' ? ' ja' : '';
+      if (it.proposta) body = `<span class="from${tclass}">${esc(it.trecho)}</span> → <span class="to">${esc(it.proposta)}</span>`;
+      else if (it.tipo === 'conceito') body = `<span class="ja">${esc(it.termo || '')}</span> ${it.leitura ? `<i>${esc(it.leitura)}</i>` : ''}${it.trecho ? ` — «<span class="${tclass}">${esc(it.trecho)}</span>»` : ''}`;
+      else body = it.trecho ? `«<span class="${tclass}">${esc(it.trecho)}</span>»` : '<i>parágrafo inteiro</i>';
+      const note = it.tipo === 'conceito' && it.explicacao ? it.explicacao : it.nota;
+      const lost = S.cur && it.capitulo === S.cur.cid && it.trecho && S.found.get(it.id) === false && it.status === 'pendente'
+        ? '<div class="rv-item-warn">Trecho não encontrado: o texto mudou?</div>' : '';
+      return `<button class="rv-item" data-open="${it.id}">
+          <div class="rv-item-top"><span class="rv-dot t-${it.tipo}"></span>${where}<span class="rv-item-status s-${it.status}">${st}</span></div>
+          <div class="rv-item-body">${body}</div>
+          ${note ? `<div class="rv-item-note">${esc(note)}</div>` : ''}${lost}
+        </button>`;
+    }).join('');
+  }
+
+  function conceptsHtml() {
+    const cs = S.doc.itens.filter(it => it.tipo === 'conceito');
+    if (!cs.length) {
+      return `<p class="rv-empty">Nenhum conceito registrado ainda.<br><br>
+        Selecione uma palavra (no japonês ou na tradução) e escolha <b>◈ Conceito</b> para explicar o que se perde ao traduzir.
+        Os termos registrados ficam sublinhados no japonês em todo o livro.</p>`;
+    }
+    cs.sort((a, b) => (a.leitura || a.termo || '').localeCompare(b.leitura || b.termo || '', 'pt'));
+    return cs.map(c => `<div class="rv-concept" data-open="${c.id}">
+        <h3><span class="ja">${esc(c.termo || '—')}</span>${c.leitura ? `<span class="rd">${esc(c.leitura)}</span>` : ''}</h3>
+        ${c.explicacao ? `<p>${esc(c.explicacao)}</p>` : ''}
+        <div class="where">Vol. ${c.volume} · ${pad3(c.topico)}${c.trecho && c.lado === 'pt' ? ` · na tradução: «${esc(c.trecho)}»` : ''}${c.proposta ? ` → ${esc(c.proposta)}` : ''}</div>
+      </div>`).join('');
+  }
+
+  async function openFromPanel(id) {
+    const it = S.doc.itens.find(x => x.id === id);
+    if (!it) return;
+    if (it.capitulo !== S.cur.cid) await openChapter(it.capitulo);
+    const el = $(`#rvContent .rv-text[data-t="${it.topico}"][data-side="${it.lado}"][data-p="${it.paragrafo}"]`);
+    if (!el) { toast('Parágrafo não encontrado: o texto mudou?'); return; }
+    const m = $(`mark.rv-mk[data-id="${id}"]`) || el;
+    m.scrollIntoView({ block: 'center' });
+    const row = el.closest('.rv-row');
+    if (row) { row.classList.remove('is-target'); void row.offsetWidth; row.classList.add('is-target'); }
+    setTimeout(() => editItem(id, m), 60);
+  }
+
+  function togglePanel(force) {
+    const panel = $('#rvPanel');
+    const show = force == null ? panel.hidden : force;
+    panel.hidden = !show;
+    $('#rvPanelBtn').setAttribute('aria-expanded', String(show));
+    localStorage.setItem('revisao_painel', show ? '1' : '0');
+    if (show) renderPanel();
+  }
+
+  // ─── Exportar / importar ────────────────────────────────────
+  function exportDoc() {
+    const blob = new Blob([JSON.stringify(S.doc, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `revisao-shinchi-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  function importDoc(file) {
+    const r = new FileReader();
+    r.onload = () => {
+      try {
+        const other = normalizeDoc(JSON.parse(r.result));
+        const before = S.doc.itens.length;
+        S.doc = mergeDocs(S.doc, other);
+        persist(); decorateAll(); renderSide(); renderPanel();
+        toast(`Importado: ${S.doc.itens.length - before} anotações novas.`);
+      } catch (e) { toast('Arquivo inválido.'); }
+    };
+    r.readAsText(file);
+  }
+
+  // ─── Eventos ────────────────────────────────────────────────
+  function bind() {
+    $('#rvPrev').addEventListener('click', () => stepChapter(-1));
+    $('#rvNext').addEventListener('click', () => stepChapter(1));
+    $('#rvMenuBtn').addEventListener('click', () => {
+      if (matchMedia('(max-width: 1199px)').matches) document.body.classList.toggle('side-open');
+      else {
+        document.body.classList.toggle('side-hidden');
+        localStorage.setItem('revisao_side', document.body.classList.contains('side-hidden') ? '0' : '1');
+      }
+    });
+    $('#rvChapters').addEventListener('click', e => {
+      const go = e.target.closest('[data-go]');
+      if (go) { goTo(go.dataset.go); document.body.classList.remove('side-open'); return; }
+      const b = e.target.closest('[data-cid]');
+      if (b && b.dataset.cid !== S.cur.cid) { openChapter(b.dataset.cid); document.body.classList.remove('side-open'); }
+    });
+
+    const setFont = d => {
+      const cur = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--rv-font')) || 17;
+      const nx = Math.max(13, Math.min(26, cur + d));
+      document.documentElement.style.setProperty('--rv-font', nx + 'px');
+      localStorage.setItem('revisao_fonte', String(nx));
+    };
+    $('#rvFontDown').addEventListener('click', () => setFont(-1));
+    $('#rvFontUp').addEventListener('click', () => setFont(1));
+    $('#rvSwap').addEventListener('click', () => {
+      document.body.classList.toggle('swapped');
+      localStorage.setItem('revisao_swap', document.body.classList.contains('swapped') ? '1' : '0');
+    });
+    $('#rvTheme').addEventListener('click', () => {
+      const cur = document.documentElement.getAttribute('data-theme') || 'light';
+      const nx = { light: 'dark', dark: 'paper', paper: 'light' }[cur] || 'light';
+      document.documentElement.setAttribute('data-theme', nx);
+      localStorage.setItem('site_theme', nx);
+    });
+
+    $('#rvPanelBtn').addEventListener('click', () => togglePanel());
+    $('#rvPanelClose').addEventListener('click', () => togglePanel(false));
+    $$('.rv-tabs button').forEach(b => b.addEventListener('click', () => {
+      $$('.rv-tabs button').forEach(x => x.classList.toggle('is-on', x === b));
+      renderPanel();
+    }));
+    ['#rvFScope', '#rvFType', '#rvFStatus'].forEach(s => $(s).addEventListener('change', renderPanel));
+    $('#rvPanelList').addEventListener('click', e => {
+      const b = e.target.closest('[data-open]');
+      if (b) openFromPanel(b.dataset.open);
+    });
+    $('#rvExport').addEventListener('click', exportDoc);
+    $('#rvImport').addEventListener('change', e => { if (e.target.files[0]) importDoc(e.target.files[0]); e.target.value = ''; });
+
+    // Conteúdo: conferido, comentário do parágrafo, clique numa marca
+    $('#rvContent').addEventListener('change', e => {
+      const cb = e.target.closest('[data-done]');
+      if (!cb) return;
+      const t = Number(cb.dataset.done);
+      const list = new Set(S.doc.conferidos[S.cur.cid] || []);
+      cb.checked ? list.add(t) : list.delete(t);
+      S.doc.conferidos[S.cur.cid] = [...list].sort((a, b) => a - b);
+      if (!S.doc.conferidos[S.cur.cid].length) delete S.doc.conferidos[S.cur.cid];
+      cb.closest('.rv-topic').classList.toggle('is-done', cb.checked);
+      persist(); renderSide();
+    });
+    $('#rvContent').addEventListener('click', e => {
+      const add = e.target.closest('[data-add]');
+      if (add) {
+        const row = add.closest('.rv-row');
+        const t = Number(row.dataset.t);
+        const el = $('.rv-cell-pt .rv-text', row) || $('.rv-cell-ja .rv-text', row);
+        if (!el) return;
+        openForm({
+          tipo: 'comentario', rect: add.getBoundingClientRect(),
+          anchor: { capitulo: S.cur.cid, volume: S.cur.vol, topico: t, lado: el.dataset.side, paragrafo: Number(el.dataset.p), trecho: '', antes: '', depois: '' },
+        });
+        return;
+      }
+      const chip = e.target.closest('.rv-row-note');
+      if (chip) { editItem(chip.dataset.id, chip); return; }
+      const mk = e.target.closest('mark.rv-mk');
+      if (mk && window.getSelection().isCollapsed) editItem(mk.dataset.id, mk);
+    });
+
+    // Seleção
+    document.addEventListener('mouseup', e => {
+      if (e.target.closest && e.target.closest('#rvPop, #rvSelBar, #rvPanel')) return;
+      setTimeout(showSelBar, 0);
+    });
+    document.addEventListener('keyup', e => { if (e.shiftKey) showSelBar(); });
+    let selT;
+    document.addEventListener('selectionchange', () => {
+      clearTimeout(selT);
+      selT = setTimeout(() => {
+        const s = window.getSelection();
+        if (!s || s.isCollapsed) hideSelBar();
+        else if (matchMedia('(pointer: coarse)').matches) showSelBar();
+      }, 250);
+    });
+    $('#rvSelBar').addEventListener('mousedown', e => e.preventDefault()); // não perde a seleção
+    $('#rvSelBar').addEventListener('click', e => {
+      const b = e.target.closest('[data-act]');
+      if (!b || !S.sel) return;
+      openForm({ tipo: b.dataset.act, anchor: anchorFromSel(S.sel), rect: S.sel.rect });
+    });
+
+    // Formulário
+    const f = $('#rvForm');
+    f.addEventListener('submit', submitForm);
+    f.addEventListener('input', e => {
+      if (!S.form) return;
+      S.form.dirty = true;
+      if (e.target.name === 'proposta' && f.tipo.value === 'conceito') S.form.parenTouched = true;
+      if (e.target.name === 'termo' || e.target.name === 'leitura') updateParen();
+    });
+    f.addEventListener('change', e => {
+      if (e.target.name === 'tipo' || e.target.name === 'addParen') { syncFormType(); placePop(S.form.rect); }
+    });
+    f.addEventListener('keydown', e => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') submitForm(e);
+    });
+    $('[data-close]', f).addEventListener('click', () => closeForm());
+    $('#rvDelete').addEventListener('click', deleteItem);
+    document.addEventListener('mousedown', e => {
+      if ($('#rvPop').hidden || e.target.closest('#rvPop, #rvSelBar, mark.rv-mk, .rv-row-note, [data-add], #rvPanel')) return;
+      if (!S.form.dirty) closeForm(true);
+    });
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        if (!$('#rvPop').hidden) closeForm();
+        else hideSelBar();
+        return;
+      }
+      if (e.target.closest('input, textarea, select')) return;
+      if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); stepChapter(-1); }
+      if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); stepChapter(1); }
+    });
+    window.addEventListener('resize', hideSelBar);
+    $('#rvDisconnect').addEventListener('click', disconnect);
+    // No tablet, trocar de app ou bloquear a tela: grava o que estiver pendente
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
+    window.addEventListener('pagehide', flushSave);
+    window.addEventListener('beforeunload', e => {
+      if (S.form && S.form.dirty) { e.preventDefault(); e.returnValue = ''; }
+    });
+  }
+
+  // ─── Início ─────────────────────────────────────────────────
+  async function init() {
+    if (localStorage.getItem('revisao_swap') === '1') document.body.classList.add('swapped');
+    if (localStorage.getItem('revisao_side') === '0') document.body.classList.add('side-hidden');
+    bind();
+    try {
+      const st = await detectMode();
+      if (st !== 'ok') { showConnect(st === 'token-bad'); return; }
+      $('#rvDisconnect').hidden = S.mode !== 'github';
+      await Promise.all([loadBook(), loadDoc()]);
+    } catch (e) {
+      $('#rvContent').innerHTML = `<p class="rv-empty">Não consegui carregar os dados (${esc(e.message)}).</p>`;
+      return;
+    }
+    buildVolSelect();
+    updateCounts();
+    if (localStorage.getItem('revisao_painel') === '1' && innerWidth >= 1200) togglePanel(true);
+    const p = new URLSearchParams(location.search);
+    const cid = p.get('cap') || localStorage.getItem(LS_POS) || S.chapters[0].cid;
+    await openChapter(chapInfo(cid) ? cid : S.chapters[0].cid, location.hash);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
