@@ -248,13 +248,23 @@
         await ghSave();
       }
       writeLocal(false);
+      S.lastErr = '';
       setSaveState('saved');
     } catch (e) {
+      S.lastErr = S.mode === 'github' ? ghErrText(e) : 'o servidor da conferência não respondeu';
       setSaveState('error');
       toast(S.mode === 'github'
-        ? `Não consegui gravar no GitHub (${e.message}). A anotação ficou guardada neste aparelho e vai na próxima gravação.`
-        : 'Não consegui gravar no arquivo. A anotação ficou guardada neste navegador.', 5000);
+        ? `Não gravou no GitHub: ${S.lastErr}. A anotação ficou guardada neste aparelho e vai na próxima gravação.`
+        : 'Não consegui gravar no arquivo. A anotação ficou guardada neste navegador.', 9000);
     } finally { S.saving = false; }
+  }
+
+  // Explica em palavras simples por que o GitHub recusou a gravação
+  function ghErrText(e) {
+    if (e.status === 401) return 'o token venceu ou foi revogado. Desconecte e cole um token novo';
+    if (e.status === 403 || e.status === 404) return 'o token abre os textos, mas não tem permissão para gravar. No GitHub, edite o token e ponha Contents em "Read and write"';
+    if (!e.status) return 'sem conexão com o GitHub';
+    return e.message;
   }
 
   async function ghSave() {
@@ -286,7 +296,7 @@
     el.textContent = T[1];
     el.title = state === 'local'
       ? 'Aberta sem o servidor da conferência: as anotações ficam só neste navegador. Use Exportar para levá-las a outro lugar.'
-      : state === 'error' ? 'As anotações estão guardadas neste aparelho e serão enviadas na próxima gravação.'
+      : state === 'error' ? `Não gravou${S.lastErr ? ': ' + S.lastErr : ''}. As anotações estão guardadas neste aparelho e serão enviadas na próxima gravação.`
         : S.mode === 'github' ? `Anotações gravadas no repositório ${S.gh.cfg.owner}/${S.gh.cfg.repo}, branch ${S.gh.cfg.notesBranch}`
           : 'Anotações gravadas em revisao/sugestoes.json';
   }
@@ -334,10 +344,16 @@
   }
 
   async function disconnect() {
-    if (!confirm('Desconectar este aparelho? O token e os textos guardados aqui serão apagados (as anotações já gravadas continuam no repositório).')) return;
-    if (S.saveTimer) await saveNow();
+    // Antes de sair, tenta mandar o que ainda não foi gravado
+    const pending = () => { const l = readLocal(); return !!(l && l.dirty); };
+    if (S.saveTimer || pending()) { clearTimeout(S.saveTimer); await saveNow(); }
+    const keep = pending();
+    const msg = keep
+      ? 'Há anotações que ainda não foram gravadas no GitHub. Elas continuam guardadas neste aparelho e serão enviadas quando você conectar de novo (use Exportar se quiser uma cópia).\n\nDesconectar mesmo assim?'
+      : 'Desconectar este aparelho? O token e os textos guardados aqui serão apagados (as anotações já gravadas continuam no repositório).';
+    if (!confirm(msg)) return;
     localStorage.removeItem(LS_TOKEN);
-    localStorage.removeItem(LS_DOC);
+    if (!keep) localStorage.removeItem(LS_DOC);
     try { await caches.delete(GH_CACHE); } catch (e) { /* sem Cache Storage */ }
     location.reload();
   }
@@ -449,10 +465,11 @@
       const tid = 't-' + pad3(t.num);
       const date = (sub.topics[k] && sub.topics[k].date) || '';
       html += `<section class="rv-topic${conf.has(t.num) ? ' is-done' : ''}" id="${tid}" data-t="${t.num}">
-        <div class="rv-topic-head">
+        <div class="rv-topic-head" data-t="${t.num}">
           <div class="rv-topic-num">${pad3(t.num)}</div>
           <div class="rv-cell rv-cell-ja"><p class="rv-text" lang="ja" data-side="ja" data-p="-1" data-t="${t.num}">${esc(t.titleJa)}</p></div>
           <div class="rv-cell rv-cell-pt"><p class="rv-text" data-side="pt" data-p="-1" data-t="${t.num}">${inlineMd(t.titlePt)}</p></div>
+          <div class="rv-row-notes" hidden></div>
         </div>
         <div class="rv-topic-tools">
           <span class="rv-topic-date">${date ? esc(date) : ''}</span>
@@ -598,7 +615,8 @@
   }
 
   function renderRowNotes() {
-    $$('#rvContent .rv-row').forEach(row => {
+    // Comentários sem trecho: na linha do parágrafo ou, os do título, no cabeçalho do tópico
+    $$('#rvContent .rv-row, #rvContent .rv-topic-head').forEach(row => {
       const box = $('.rv-row-notes', row);
       const t = Number(row.dataset.t);
       const ps = $$('.rv-text', row).map(el => [el.dataset.side, Number(el.dataset.p)]);
