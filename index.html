@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=Noto+Serif+JP:wght@400;600&display=swap">
-  <link rel="stylesheet" href="css/revisao.css?v=95bbb0ac">
+  <link rel="stylesheet" href="css/revisao.css?v=194a9226">
   <link rel="icon" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -31,7 +31,7 @@
   </script>
   <script src="js/revisao-align.js?v=eff7d09c" defer></script>
   <script src="js/revisao-github.js?v=24755426" defer></script>
-  <script src="js/revisao.js?v=2f1ab531" defer></script>
+  <script src="js/revisao.js?v=04f0c03d" defer></script>
 </head>
 
 <body>
@@ -62,6 +62,7 @@
       </div>
       <button class="rv-btn-ghost" id="rvSwap" title="Trocar os lados (japonês / português)">⇄ Lados</button>
       <button class="rv-btn-ghost" id="rvTheme" title="Tema claro / escuro">◐</button>
+      <button class="rv-btn-ghost" id="rvHelp" title="Como usar a conferência">?</button>
       <button class="rv-btn" id="rvPanelBtn" aria-controls="rvPanel" aria-expanded="false">
         Anotações <span class="rv-count" id="rvCount">0</span>
       </button>
@@ -126,9 +127,7 @@
 
   <!-- Barra que aparece ao selecionar texto -->
   <div class="rv-selbar" id="rvSelBar" hidden>
-    <button data-act="sugestao" title="Propor outra redação para o trecho">✎ Sugerir</button>
-    <button data-act="conceito" title="Registrar um conceito que se perde na tradução">◈ Conceito</button>
-    <button data-act="comentario" title="Deixar uma observação ou dúvida">✱ Comentário</button>
+    <button data-act="pergunta" title="Deixar uma pergunta sobre este trecho">? Perguntar sobre este trecho</button>
   </div>
 
   <!-- Formulário de anotação -->
@@ -146,6 +145,14 @@
       <h2 class="rv-pop-title" id="rvPopTitle"></h2>
       <blockquote class="rv-pop-quote" id="rvPopQuote"></blockquote>
       <div class="rv-view" id="rvView"></div>
+      <div class="rv-ask" id="rvAskBox">
+        <div class="rv-ask-chips" id="rvAskChips"></div>
+        <textarea id="rvAsk" rows="2" placeholder="Escreva sua pergunta ou peça mais detalhes…"></textarea>
+        <div class="rv-ask-foot">
+          <span class="rv-ask-hint">Eu leio as perguntas e respondo aqui, na própria nota.</span>
+          <button type="button" class="rv-btn" id="rvAskSend">Enviar pergunta</button>
+        </div>
+      </div>
 
       <div class="rv-f" data-for="sugestao">
         <label for="rvProposta">Nova redação</label>
@@ -189,7 +196,7 @@
         <button type="button" class="rv-btn-danger" id="rvDelete" hidden>Excluir</button>
         <span class="rv-pop-hint">⌘↵ salva · Esc fecha</span>
         <button type="submit" class="rv-btn" id="rvSubmit">Salvar</button>
-        <button type="button" class="rv-btn" id="rvEdit">Editar</button>
+        <button type="button" class="rv-btn-ghost" id="rvEdit" title="Mudar o texto ou a situação desta anotação">Editar</button>
       </div>
     </form>
   </div>

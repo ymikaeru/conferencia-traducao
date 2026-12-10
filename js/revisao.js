@@ -17,6 +17,7 @@
   const LS_TOKEN = 'revisao_gh_token';
   const LS_DOC = 'revisao_shinchi_doc_v1';
   const LS_POS = 'revisao_shinchi_pos';
+  const LS_HELP = 'revisao_ajuda_vista';
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 
@@ -483,6 +484,7 @@
     box.innerHTML = html;
     $$('.rv-text', box).forEach(el => { el._html = el.innerHTML; });
     decorateAll();
+    showHelp();
   }
 
   function rowHtml(t, r, ri) {
@@ -616,7 +618,7 @@
   }
 
   function itemTooltip(it) {
-    const tipo = { sugestao: 'Sugestão', conceito: 'Conceito', comentario: 'Comentário' }[it.tipo];
+    const tipo = it.pergunta ? 'Pergunta' : { sugestao: 'Sugestão', conceito: 'Conceito', comentario: 'Comentário' }[it.tipo];
     let s = tipo;
     if (it.proposta) s += ': ' + it.proposta;
     else if (it.tipo === 'conceito') s += ': ' + [it.termo, it.leitura].filter(Boolean).join(' · ');
@@ -711,12 +713,13 @@
     const tipo = it ? it.tipo : opts.tipo;
     f.tipo.value = tipo;
 
-    const info = chapInfo(a.capitulo);
-    const where = `Vol. ${a.volume} · ${info ? info.sub.label_ja || '' : a.capitulo} · tópico ${pad3(a.topico)} · ${a.paragrafo < 0 ? 'título' : '§' + (a.paragrafo + 1)} · ${a.lado === 'ja' ? 'japonês' : 'português'}`;
+    const where = whereOf(a);
     S.form.where = where;
     // Anotação que já existe: abre primeiro só para leitura; o botão Editar mostra o formulário
     const view = !!(it && opts.view);
     pop.classList.toggle('is-view', view);
+    pop.classList.remove('is-ask');
+    $('#rvAsk').value = '';
     $('#rvPopTitle').textContent = (it && !view ? 'Editar anotação · ' : '') + where;
     const q = $('#rvPopQuote');
     q.textContent = a.trecho || '(parágrafo inteiro)';
@@ -742,6 +745,134 @@
     else focusForm();
   }
 
+  function whereOf(a) {
+    const info = chapInfo(a.capitulo);
+    return `Vol. ${a.volume} · ${info ? info.sub.label_ja || '' : a.capitulo} · tópico ${pad3(a.topico)} · ${a.paragrafo < 0 ? 'título' : '§' + (a.paragrafo + 1)} · ${a.lado === 'ja' ? 'japonês' : 'português'}`;
+  }
+
+  // ─── Perguntas ──────────────────────────────────────────────
+  // Quem confere lê as notas e deixa perguntas; as respostas são escritas depois, no próprio arquivo
+  // (campo resposta, no item ou em cada pergunta).
+  const CHIPS_NOTA = [
+    ['Aprofundar', 'Pode aprofundar esta nota?'],
+    ['Perdemos profundidade?', 'Será que a tradução ainda perde profundidade aqui?'],
+    ['Mais exemplos', 'Há outros ensinamentos em que Meishu-Sama fala disso? Pode dar mais exemplos?'],
+    ['Não ficou claro', 'Não ficou claro para mim: '],
+  ];
+  const CHIPS_TRECHO = [
+    ['Perdemos profundidade aqui?', 'Será que estamos perdendo profundidade neste trecho?'],
+    ['O que significa?', 'O que significa este trecho no japonês?'],
+    ['A tradução está fiel?', 'A tradução deste trecho está fiel ao japonês?'],
+  ];
+
+  function setChips(list) {
+    $('#rvAskChips').innerHTML = list.map(([label, text]) => `<button type="button" data-chip="${esc(text)}">${esc(label)}</button>`).join('');
+  }
+
+  function openQuestions(it) {
+    let n = 0, total = 0;
+    if (it.pergunta) { total++; if (!it.resposta) n++; }
+    for (const q of it.perguntas || []) { total++; if (!q.resposta) n++; }
+    return { n, total };
+  }
+
+  function qaHtml(it) {
+    const qs = [];
+    if (it.pergunta) qs.push({ texto: it.nota, criado: it.criado, resposta: it.resposta });
+    qs.push(...(it.perguntas || []));
+    if (!qs.length) return '';
+    const date = iso => iso ? new Date(iso).toLocaleDateString('pt-BR') : '';
+    return `<div class="rv-qa"><div class="rv-view-label">${it.pergunta ? 'Sua pergunta' : 'Perguntas'}</div>` + qs.map(q => `
+      <div class="rv-q">
+        <p class="rv-q-text">${esc(q.texto)}</p>
+        <div class="rv-q-meta">${date(q.criado)}</div>
+        ${q.resposta ? `<div class="rv-q-ans">${esc(q.resposta)}</div>` : '<div class="rv-q-wait">Aguardando resposta</div>'}
+      </div>`).join('') + '</div>';
+  }
+
+  function openAsk(a, rect) {
+    hideSelBar();
+    const pop = $('#rvPop');
+    $('#rvForm').reset();
+    S.form = { item: null, anchor: a, rect, dirty: false, ask: true, where: whereOf(a) };
+    pop.classList.remove('is-view');
+    pop.classList.add('is-ask');
+    const tag = $('#rvViewType');
+    tag.className = 'rv-view-type t-comentario';
+    tag.textContent = 'Pergunta sobre este trecho';
+    $('#rvPopTitle').textContent = S.form.where;
+    const q = $('#rvPopQuote');
+    q.textContent = a.trecho || '(parágrafo inteiro)';
+    q.lang = a.lado === 'ja' ? 'ja' : 'pt';
+    setChips(CHIPS_TRECHO);
+    $('#rvAsk').value = '';
+    pop.hidden = false;
+    placePop(rect);
+    $('#rvAsk').focus();
+  }
+
+  function sendAsk() {
+    const ta = $('#rvAsk');
+    const txt = ta.value.trim();
+    if (!S.form) return;
+    if (!txt) { toast('Escreva a pergunta.'); ta.focus(); return; }
+    if (S.form.ask) {
+      const a = S.form.anchor;
+      S.doc.itens.push({
+        id: uid(), status: 'pendente', tipo: 'comentario', pergunta: true,
+        capitulo: a.capitulo, volume: a.volume, topico: a.topico, lado: a.lado, paragrafo: a.paragrafo,
+        trecho: a.trecho, antes: a.antes, depois: a.depois, nota: txt, criado: nowIso(), atualizado: nowIso(),
+      });
+      closeForm(true);
+      window.getSelection()?.removeAllRanges();
+      persist();
+      decorateAll(); renderSide(); renderPanel();
+    } else {
+      const it = S.form.item;
+      it.perguntas = [...(it.perguntas || []), { id: uid(), texto: txt, criado: nowIso() }];
+      it.atualizado = nowIso();
+      ta.value = '';
+      persist();
+      renderView(it);
+      $('#rvView').scrollTop = $('#rvView').scrollHeight;
+      renderPanel();
+    }
+    toast('Pergunta guardada. Eu respondo aqui, na própria nota.', 4000);
+  }
+
+  function askPending() {
+    return !$('#rvPop').hidden && !!$('#rvAsk').value.trim();
+  }
+
+  // ─── Como usar ──────────────────────────────────────────────
+  function helpHtml() {
+    return `<section class="rv-help" id="rvHelpBox">
+      <button type="button" class="rv-icon-btn rv-help-close" data-help-close aria-label="Fechar" title="Fechar">✕</button>
+      <h2>Como usar</h2>
+      <ol>
+        <li>As marcas no texto são notas sobre a tradução:
+          <span class="sw sw-sug">sugestão de tradução</span>,
+          <span class="sw sw-con">conceito que se perde ao traduzir</span> e
+          <span class="sw sw-com">comentário</span>.
+          No japonês, os <span class="sw-term">termos sublinhados</span> também têm nota.</li>
+        <li>Toque numa marca para ler a nota.</li>
+        <li>Embaixo da nota, escreva sua pergunta ou toque em <b>Aprofundar</b>.
+          Para perguntar sobre um trecho que não tem nota, selecione o trecho e toque em <b>Perguntar</b>.</li>
+        <li>Eu leio as perguntas e respondo dentro da própria nota.</li>
+        <li>Ao terminar um tópico, marque <b>Conferido</b>.</li>
+      </ol>
+    </section>`;
+  }
+
+  function showHelp(force) {
+    if (!force && localStorage.getItem(LS_HELP)) return;
+    if ($('#rvHelpBox')) { $('#rvHelpBox').scrollIntoView({ block: 'center' }); return; }
+    const head = $('#rvContent .rv-chapter-head');
+    if (!head) return;
+    head.insertAdjacentHTML('afterend', helpHtml());
+    if (force) $('#rvHelpBox').scrollIntoView({ block: 'center' });
+  }
+
   function focusForm() {
     const f = $('#rvForm');
     const tipo = f.tipo.value;
@@ -755,7 +886,9 @@
     const tipo = { sugestao: 'Sugestão', conceito: 'Conceito', comentario: 'Comentário' }[it.tipo];
     const tag = $('#rvViewType');
     tag.className = 'rv-view-type t-' + it.tipo;
-    tag.innerHTML = `${tipo} <span class="st">· ${esc(it.status)}</span>`;
+    const oq = openQuestions(it);
+    tag.innerHTML = `${it.pergunta ? 'Sua pergunta' : tipo} <span class="st">· ${oq.total ? (oq.n ? 'aguardando resposta' : 'respondida') : esc(it.status)}</span>`;
+    setChips(CHIPS_NOTA);
     let h = '';
     if (it.par && it.par.trecho) {
       h += `<p class="rv-view-par">No ${it.par.lado === 'ja' ? 'japonês' : 'português'}: <q${it.par.lado === 'ja' ? ' lang="ja"' : ''}>${esc(it.par.trecho)}</q></p>`;
@@ -768,9 +901,10 @@
     } else if (it.tipo === 'sugestao') {
       h += `<div class="rv-view-label">Nova redação</div><p class="rv-view-prop">${esc(it.proposta || '')}</p>`;
       if (it.nota) h += `<div class="rv-view-label">Observação</div><p class="rv-view-text">${esc(it.nota)}</p>`;
-    } else {
+    } else if (!it.pergunta) {
       h += `<p class="rv-view-text">${esc(it.nota || '')}</p>`;
     }
+    h += qaHtml(it);
     $('#rvView').innerHTML = h;
     $('#rvView').scrollTop = 0;
   }
@@ -829,6 +963,7 @@
     const pop = $('#rvPop');
     if (pop.hidden) return true;
     if (!force && S.form && S.form.dirty && !confirm('Descartar esta anotação?')) return false;
+    if (!force && askPending() && !confirm('Descartar a pergunta que você escreveu?')) return false;
     pop.hidden = true;
     S.form = null;
     $$('mark.rv-mk.is-focus').forEach(m => m.classList.remove('is-focus'));
@@ -837,7 +972,7 @@
 
   function submitForm(e) {
     if (e) e.preventDefault();
-    if (!S.form || $('#rvPop').classList.contains('is-view')) return;
+    if (!S.form || S.form.ask || $('#rvPop').classList.contains('is-view')) return;
     const f = $('#rvForm');
     const tipo = f.tipo.value;
     const a = S.form.anchor;
@@ -943,11 +1078,17 @@
         : here && it.par && S.found.get(it.id + '#par') === false
           ? `<div class="rv-item-warn">Trecho não encontrado no ${it.par.lado === 'ja' ? 'japonês' : 'português'}: o texto mudou?</div>` : '';
       return `<button class="rv-item" data-open="${it.id}">
-          <div class="rv-item-top"><span class="rv-dot t-${it.tipo}"></span>${where}<span class="rv-item-status s-${it.status}">${st}</span></div>
+          <div class="rv-item-top"><span class="rv-dot t-${it.tipo}"></span>${where}${qBadge(it)}<span class="rv-item-status s-${it.status}">${st}</span></div>
           <div class="rv-item-body">${body}</div>
           ${note ? `<div class="rv-item-note">${esc(note)}</div>` : ''}${lost}
         </button>`;
     }).join('');
+  }
+
+  function qBadge(it) {
+    const q = openQuestions(it);
+    if (!q.total) return '';
+    return q.n ? `<span class="rv-item-q">? ${q.n} pergunta${q.n > 1 ? 's' : ''}</span>` : '<span class="rv-item-q is-done">✓ respondida</span>';
   }
 
   function conceptsHtml() {
@@ -1112,14 +1253,15 @@
     $('#rvSelBar').addEventListener('click', e => {
       const b = e.target.closest('[data-act]');
       if (!b || !S.sel) return;
-      openForm({ tipo: b.dataset.act, anchor: anchorFromSel(S.sel), rect: S.sel.rect });
+      if (b.dataset.act === 'pergunta') openAsk(anchorFromSel(S.sel), S.sel.rect);
+      else openForm({ tipo: b.dataset.act, anchor: anchorFromSel(S.sel), rect: S.sel.rect });
     });
 
     // Formulário
     const f = $('#rvForm');
     f.addEventListener('submit', submitForm);
     f.addEventListener('input', e => {
-      if (!S.form) return;
+      if (!S.form || e.target.closest('#rvAskBox')) return;
       S.form.dirty = true;
       if (e.target.name === 'proposta' && f.tipo.value === 'conceito') S.form.parenTouched = true;
       if (e.target.name === 'termo' || e.target.name === 'leitura') updateParen();
@@ -1128,14 +1270,31 @@
       if (e.target.name === 'tipo' || e.target.name === 'addParen') { syncFormType(); placePop(S.form.rect); }
     });
     f.addEventListener('keydown', e => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') submitForm(e);
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        if (e.target.id === 'rvAsk') { e.preventDefault(); sendAsk(); } else submitForm(e);
+      }
     });
     $('[data-close]', f).addEventListener('click', () => closeForm());
     $('#rvDelete').addEventListener('click', deleteItem);
     $('#rvEdit').addEventListener('click', enterEdit);
+    $('#rvAskSend').addEventListener('click', sendAsk);
+    $('#rvAskChips').addEventListener('click', e => {
+      const c = e.target.closest('[data-chip]');
+      if (!c) return;
+      const ta = $('#rvAsk');
+      ta.value = ta.value.trim() ? ta.value.trim() + '\n' + c.dataset.chip : c.dataset.chip;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+    $('#rvHelp').addEventListener('click', () => { localStorage.removeItem(LS_HELP); showHelp(true); });
+    $('#rvContent').addEventListener('click', e => {
+      if (!e.target.closest('[data-help-close]')) return;
+      localStorage.setItem(LS_HELP, '1');
+      $('#rvHelpBox')?.remove();
+    });
     document.addEventListener('mousedown', e => {
       if ($('#rvPop').hidden || e.target.closest('#rvPop, #rvSelBar, mark.rv-mk, .rv-row-note, [data-add], #rvPanel')) return;
-      if (!S.form.dirty) closeForm(true);
+      if (!S.form.dirty && !askPending()) closeForm(true);
     });
 
     document.addEventListener('keydown', e => {
