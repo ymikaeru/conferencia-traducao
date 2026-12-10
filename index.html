@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=Noto+Serif+JP:wght@400;600&display=swap">
-  <link rel="stylesheet" href="css/revisao.css?v=194a9226">
+  <link rel="stylesheet" href="css/revisao.css?v=56304182">
   <link rel="icon" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -31,7 +31,7 @@
   </script>
   <script src="js/revisao-align.js?v=eff7d09c" defer></script>
   <script src="js/revisao-github.js?v=24755426" defer></script>
-  <script src="js/revisao.js?v=04f0c03d" defer></script>
+  <script src="js/revisao.js?v=27ecf887" defer></script>
 </head>
 
 <body>
@@ -101,27 +101,22 @@
           <option value="vol">Este volume</option>
           <option value="all">Livro inteiro</option>
         </select>
-        <select id="rvFType" class="rv-select rv-select-sm" aria-label="Tipo">
-          <option value="">Todos os tipos</option>
-          <option value="sugestao">Sugestões</option>
-          <option value="conceito">Conceitos</option>
-          <option value="comentario">Comentários</option>
-        </select>
-        <select id="rvFStatus" class="rv-select rv-select-sm" aria-label="Situação">
-          <option value="pendente">Pendentes</option>
-          <option value="">Todas</option>
-          <option value="aplicada">Aplicadas</option>
-          <option value="recusada">Recusadas</option>
+        <select id="rvFShow" class="rv-select rv-select-sm" aria-label="Mostrar">
+          <option value="">Todas as notas</option>
+          <option value="perg">Só com pergunta</option>
         </select>
       </div>
       <div class="rv-panel-list" id="rvPanelList"></div>
-      <div class="rv-panel-foot">
-        <button class="rv-btn-ghost" id="rvExport" title="Baixar todas as anotações num arquivo .json">Exportar</button>
-        <label class="rv-btn-ghost" title="Juntar anotações de um arquivo .json">
-          Importar <input type="file" id="rvImport" accept="application/json,.json" hidden>
-        </label>
-        <button class="rv-btn-ghost rv-disconnect" id="rvDisconnect" hidden title="Apagar o token deste aparelho">Desconectar</button>
-      </div>
+      <details class="rv-panel-foot">
+        <summary>Mais opções</summary>
+        <div class="rv-panel-more">
+          <button class="rv-btn-ghost" id="rvExport" title="Baixar todas as anotações num arquivo .json">Exportar</button>
+          <label class="rv-btn-ghost" title="Juntar anotações de um arquivo .json">
+            Importar <input type="file" id="rvImport" accept="application/json,.json" hidden>
+          </label>
+          <button class="rv-btn-ghost rv-disconnect" id="rvDisconnect" hidden title="Apagar o token deste aparelho">Desconectar</button>
+        </div>
+      </details>
     </aside>
   </div>
 

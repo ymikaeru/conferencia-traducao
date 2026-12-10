@@ -380,7 +380,7 @@
       const n = c.sub.topics.length;
       const d = (S.doc.conferidos[c.cid] || []).length;
       tot += n; done += Math.min(d, n);
-      const notes = S.doc.itens.filter(it => it.capitulo === c.cid && it.status === 'pendente').length;
+      const notes = S.doc.itens.filter(it => it.capitulo === c.cid).reduce((k, it) => k + openQuestions(it).n, 0);
       const on = c.cid === S.cur.cid;
       let chips = '';
       if (on && S.cur.ch) {
@@ -392,7 +392,7 @@
       return `<button class="rv-chap${on ? ' is-on' : ''}${d >= n ? ' is-done' : ''}" data-cid="${c.cid}">
           <span class="rv-chap-ja">${esc(c.sub.label_ja || '')}</span>
           <span class="rv-chap-pt">${esc(c.sub.title_pt || c.cid)}</span>
-          <span class="rv-chap-meta">${d}/${n} conferidos${notes ? ` · ${notes} pendente${notes > 1 ? 's' : ''}` : ''}</span>
+          <span class="rv-chap-meta">${d}/${n} conferidos${notes ? ` · ? ${notes} pergunta${notes > 1 ? 's' : ''}` : ''}</span>
         </button>${chips}`;
     }).join('');
     $('#rvChapters').innerHTML = html;
@@ -491,14 +491,12 @@
     const nj = r.ja.length, np = r.pt.length;
     const isQ = r.pt.some(j => A.ptKind(t.pt[j]) === 'q') || (ri === 0 && r.ja.some(i => i === 0 && A.jaKind(t.ja[0]) === 'q'));
     const isNote = r.ja.some(i => A.jaKind(t.ja[i]) === 'note') || r.pt.some(j => A.ptKind(t.pt[j]) === 'note');
-    const ratio = (nj !== 1 || np !== 1) && nj && np
-      ? `<span class="rv-ratio" title="${nj} parágrafo${nj > 1 ? 's' : ''} do japonês ↔ ${np} do português">${nj}:${np}</span>` : '';
     const ja = nj ? r.ja.map(i => `<p class="rv-text" lang="ja" data-side="ja" data-p="${i}" data-t="${t.num}">${esc(t.ja[i])}</p>`).join('')
       : '<span>Sem parágrafo correspondente no japonês</span>';
     const pt = np ? r.pt.map(j => `<p class="rv-text" data-side="pt" data-p="${j}" data-t="${t.num}">${inlineMd(t.pt[j])}</p>`).join('')
       : '<span>Sem tradução correspondente</span>';
     return `<div class="rv-row${isQ ? ' is-q' : ''}${isNote ? ' is-note' : ''}" id="t-${pad3(t.num)}-r${ri}" data-t="${t.num}" data-r="${ri}">
-        <div class="rv-gutter">${ratio}<button class="rv-add" data-add="${ri}" title="Comentar este parágrafo" aria-label="Comentar este parágrafo">+</button></div>
+        <div class="rv-gutter"><button class="rv-add" data-add="${ri}" title="Perguntar sobre este parágrafo" aria-label="Perguntar sobre este parágrafo">?</button></div>
         <div class="rv-cell rv-cell-ja${nj ? '' : ' is-empty'}">${ja}</div>
         <div class="rv-cell rv-cell-pt${np ? '' : ' is-empty'}">${pt}</div>
         <div class="rv-row-notes" hidden></div>
@@ -643,21 +641,27 @@
       const its = S.doc.itens.filter(it => it.capitulo === S.cur.cid && it.topico === t && !it.trecho &&
         ps.some(([s, p]) => s === it.lado && p === it.paragrafo));
       box.hidden = !its.length;
-      box.innerHTML = its.map(it => `<button class="rv-row-note" data-id="${it.id}" title="${esc(itemTooltip(it))}">✱ ${esc(it.nota || it.proposta || '')}</button>`).join('');
+      const label = its.some(it => it.fio) ? '<span class="rv-row-notes-label">Sobre o capítulo:</span>' : '';
+      box.innerHTML = label + its.map(it => `<button class="rv-row-note" data-id="${it.id}" title="${esc(itemTooltip(it))}">${it.pergunta ? '?' : '◇'} ${esc(chipText(it))}</button>`).join('');
     });
+  }
+
+  function chipText(it) {
+    if (it.titulo) return it.titulo;
+    return (it.nota || it.proposta || '').split('\n')[0];
   }
 
   function updateTopicCounts() {
     $$('#rvContent [data-notes]').forEach(el => {
       const t = Number(el.dataset.notes);
-      const n = S.doc.itens.filter(it => it.capitulo === S.cur.cid && it.topico === t && it.status === 'pendente').length;
-      el.textContent = n ? `${n} anotaç${n > 1 ? 'ões' : 'ão'} pendente${n > 1 ? 's' : ''}` : '';
+      const n = S.doc.itens.filter(it => it.capitulo === S.cur.cid && it.topico === t).reduce((k, it) => k + openQuestions(it).n, 0);
+      el.className = 'rv-topic-notes' + (n ? ' rv-topic-q' : '');
+      el.textContent = n ? `? ${n} pergunta${n > 1 ? 's' : ''} aguardando resposta` : '';
     });
   }
 
   function updateCounts() {
-    const n = S.doc.itens.filter(it => it.status === 'pendente').length;
-    $('#rvCount').textContent = n;
+    $('#rvCount').textContent = S.doc.itens.length;
   }
 
   // ─── Seleção de texto ───────────────────────────────────────
@@ -850,16 +854,12 @@
       <button type="button" class="rv-icon-btn rv-help-close" data-help-close aria-label="Fechar" title="Fechar">✕</button>
       <h2>Como usar</h2>
       <ol>
-        <li>As marcas no texto são notas sobre a tradução:
-          <span class="sw sw-sug">sugestão de tradução</span>,
-          <span class="sw sw-con">conceito que se perde ao traduzir</span> e
-          <span class="sw sw-com">comentário</span>.
-          No japonês, os <span class="sw-term">termos sublinhados</span> também têm nota.</li>
-        <li>Toque numa marca para ler a nota.</li>
-        <li>Embaixo da nota, escreva sua pergunta ou toque em <b>Aprofundar</b>.
-          Para perguntar sobre um trecho que não tem nota, selecione o trecho e toque em <b>Perguntar</b>.</li>
-        <li>Eu leio as perguntas e respondo dentro da própria nota.</li>
-        <li>Ao terminar um tópico, marque <b>Conferido</b>.</li>
+        <li>Toque numa marca colorida para ler a nota:
+          <span class="sw sw-sug">sugestão de tradução</span>
+          <span class="sw sw-con">conceito que se perde ao traduzir</span>
+          <span class="sw sw-com">comentário</span></li>
+        <li>Embaixo da nota, escreva sua pergunta. Para perguntar sobre outro trecho, selecione-o e toque em <b>Perguntar</b>.</li>
+        <li>Eu respondo dentro da própria nota.</li>
       </ol>
     </section>`;
   }
@@ -887,7 +887,8 @@
     const tag = $('#rvViewType');
     tag.className = 'rv-view-type t-' + it.tipo;
     const oq = openQuestions(it);
-    tag.innerHTML = `${it.pergunta ? 'Sua pergunta' : tipo} <span class="st">· ${oq.total ? (oq.n ? 'aguardando resposta' : 'respondida') : esc(it.status)}</span>`;
+    const extra = oq.total ? (oq.n ? 'aguardando resposta' : 'respondida') : it.status !== 'pendente' ? it.status : '';
+    tag.innerHTML = `${it.pergunta ? 'Sua pergunta' : tipo}${extra ? ` <span class="st">· ${esc(extra)}</span>` : ''}`;
     setChips(CHIPS_NOTA);
     let h = '';
     if (it.par && it.par.trecho) {
@@ -1051,27 +1052,29 @@
     const list = $('#rvPanelList');
     if (tab === 'conceitos') { list.innerHTML = conceptsHtml(); return; }
 
-    const scope = $('#rvFScope').value, type = $('#rvFType').value, status = $('#rvFStatus').value;
+    const scope = $('#rvFScope').value, show = $('#rvFShow').value;
     let its = S.doc.itens.filter(it =>
       (scope === 'all' || (scope === 'vol' ? it.volume === S.cur.vol : it.capitulo === S.cur.cid)) &&
-      (!type || it.tipo === type) && (!status || it.status === status));
+      (!show || (show === 'perg' && openQuestions(it).total > 0)));
     its.sort((a, b) => chapOrder(a.capitulo) - chapOrder(b.capitulo) || a.topico - b.topico ||
       (a.lado === b.lado ? 0 : a.lado === 'ja' ? -1 : 1) || a.paragrafo - b.paragrafo);
     if (!its.length) {
-      list.innerHTML = `<p class="rv-empty">Nenhuma anotação${status === 'pendente' ? ' pendente' : ''} ${scope === 'cap' ? 'neste capítulo' : scope === 'vol' ? 'neste volume' : 'no livro'}.<br><br>
-        Selecione um trecho do texto para sugerir outra tradução, registrar um conceito ou deixar um comentário.</p>`;
+      list.innerHTML = `<p class="rv-empty">${show === 'perg' ? 'Nenhuma pergunta' : 'Nenhuma nota'} ${scope === 'cap' ? 'neste capítulo' : scope === 'vol' ? 'neste volume' : 'no livro'}.<br><br>
+        Para perguntar sobre um trecho, selecione-o no texto e toque em <b>Perguntar</b>.</p>`;
       return;
     }
     list.innerHTML = its.map(it => {
       const info = chapInfo(it.capitulo);
       const where = `${scope !== 'cap' ? `Vol. ${it.volume} · ${esc(info ? info.sub.label_ja || '' : it.capitulo)} · ` : ''}${pad3(it.topico)} · ${it.paragrafo < 0 ? 'título' : '§' + (it.paragrafo + 1)}${it.lado === 'ja' ? ' · JA' : ''}`;
-      const st = { pendente: 'pendente', aplicada: 'aplicada', recusada: 'recusada' }[it.status];
+      const st = { aplicada: 'aplicada', recusada: 'recusada' }[it.status] || '';
       let body = '';
       const tclass = it.lado === 'ja' ? ' ja' : '';
       if (it.proposta) body = `<span class="from${tclass}">${esc(it.trecho)}</span> → <span class="to">${esc(it.proposta)}</span>`;
       else if (it.tipo === 'conceito') body = `<span class="ja">${esc(it.termo || '')}</span> ${it.leitura ? `<i>${esc(it.leitura)}</i>` : ''}${it.trecho ? ` — «<span class="${tclass}">${esc(it.trecho)}</span>»` : ''}`;
+      else if (it.titulo) body = `<b>${esc(it.titulo)}</b>`;
       else body = it.trecho ? `«<span class="${tclass}">${esc(it.trecho)}</span>»` : '<i>parágrafo inteiro</i>';
-      const note = it.tipo === 'conceito' && it.explicacao ? it.explicacao : it.nota;
+      const note = it.tipo === 'conceito' && it.explicacao ? it.explicacao
+        : it.titulo ? (it.nota || '').split('\n').slice(1).join('\n').trim() : it.nota;
       const here = S.cur && it.capitulo === S.cur.cid && it.status === 'pendente';
       const lost = here && it.trecho && S.found.get(it.id) === false
         ? '<div class="rv-item-warn">Trecho não encontrado: o texto mudou?</div>'
@@ -1195,7 +1198,7 @@
       $$('.rv-tabs button').forEach(x => x.classList.toggle('is-on', x === b));
       renderPanel();
     }));
-    ['#rvFScope', '#rvFType', '#rvFStatus'].forEach(s => $(s).addEventListener('change', renderPanel));
+    ['#rvFScope', '#rvFShow'].forEach(s => $(s).addEventListener('change', renderPanel));
     $('#rvPanelList').addEventListener('click', e => {
       const b = e.target.closest('[data-open]');
       if (b) openFromPanel(b.dataset.open);
@@ -1222,10 +1225,8 @@
         const t = Number(row.dataset.t);
         const el = $('.rv-cell-pt .rv-text', row) || $('.rv-cell-ja .rv-text', row);
         if (!el) return;
-        openForm({
-          tipo: 'comentario', rect: add.getBoundingClientRect(),
-          anchor: { capitulo: S.cur.cid, volume: S.cur.vol, topico: t, lado: el.dataset.side, paragrafo: Number(el.dataset.p), trecho: '', antes: '', depois: '' },
-        });
+        openAsk({ capitulo: S.cur.cid, volume: S.cur.vol, topico: t, lado: el.dataset.side, paragrafo: Number(el.dataset.p), trecho: '', antes: '', depois: '' },
+          add.getBoundingClientRect());
         return;
       }
       const chip = e.target.closest('.rv-row-note');
