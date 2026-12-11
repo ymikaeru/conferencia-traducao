@@ -1404,19 +1404,33 @@
     if (localStorage.getItem('revisao_swap') === '1') document.body.classList.add('swapped');
     if (localStorage.getItem('revisao_side') === '0') document.body.classList.add('side-hidden');
     $('.rv-brand-ja').textContent = OBRA.ja;
-    $('.rv-brand-pt').textContent = 'Conferência · ' + OBRA.pt;
+    $('.rv-brand-pt').textContent = OBRA.pt;
     $('#rvColHead').classList.toggle('is-artigo', OBRA.artigo);
     if (OBRA.artigo) $('#rvFScope option[value="cap"]').textContent = 'Este artigo';
+    // Trocar de obra: grava o que estiver pendente e recarrega com ?obra=
+    const goObra = async id => {
+      if (id === OBRA_ID) return;
+      if (S.saveTimer) { clearTimeout(S.saveTimer); await saveNow(); }
+      const url = new URL(location.href);
+      url.search = '?obra=' + id;
+      url.hash = '';
+      location.href = url.toString();
+    };
     const obraSel = $('#rvObra');
     obraSel.innerHTML = Object.entries(OBRAS).map(([id, o]) => `<option value="${id}">${esc(o.pt)} · ${esc(o.ja)}</option>`).join('');
     obraSel.value = OBRA_ID;
-    obraSel.addEventListener('change', async () => {
-      if (S.saveTimer) { clearTimeout(S.saveTimer); await saveNow(); }
-      const url = new URL(location.href);
-      url.search = '?obra=' + obraSel.value;
-      url.hash = '';
-      location.href = url.toString();
-    });
+    obraSel.addEventListener('change', () => goObra(obraSel.value));
+    // Menu no topo (o nome da obra): as obras e, no Zenshu, a volta ao site
+    const menu = $('#rvBrandMenu'), brand = $('#rvBrand');
+    menu.innerHTML = '<div class="rv-brand-menu-label">Obra</div>' +
+      Object.entries(OBRAS).map(([id, o]) => `<button role="menuitemradio" aria-checked="${id === OBRA_ID}" data-obra="${id}"${id === OBRA_ID ? ' class="is-on"' : ''}>
+        <span class="ja" lang="ja">${esc(o.ja)}</span><span class="pt">${esc(o.pt)}</span></button>`).join('') +
+      (CFG.github ? '' : '<hr><a role="menuitem" href="index.html">← Voltar ao Zenshu</a>');
+    const setMenu = open => { menu.hidden = !open; brand.setAttribute('aria-expanded', String(open)); };
+    brand.addEventListener('click', e => { e.stopPropagation(); setMenu(menu.hidden); });
+    menu.addEventListener('click', e => { const b = e.target.closest('[data-obra]'); if (b) { setMenu(false); goObra(b.dataset.obra); } });
+    document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.rv-brand-wrap')) setMenu(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) setMenu(false); });
     bind();
     try {
       const st = await detectMode();
