@@ -566,6 +566,7 @@
           <div class="rv-topic-num">${OBRA.artigo ? '' : pad3(t.num)}</div>
           <div class="rv-cell rv-cell-ja"><p class="rv-text" lang="ja" data-side="ja" data-p="-1" data-t="${t.num}">${esc(t.titleJa)}</p></div>
           <div class="rv-cell rv-cell-pt"><p class="rv-text" data-side="pt" data-p="-1" data-t="${t.num}">${inlineMd(t.titlePt)}</p></div>
+          <div class="rv-cell-notes"></div>
           <div class="rv-row-notes" hidden></div>
         </div>
         <div class="rv-topic-tools">
@@ -597,6 +598,7 @@
         <div class="rv-gutter"><button class="rv-add" data-add="${ri}" title="Perguntar sobre este parágrafo" aria-label="Perguntar sobre este parágrafo">?</button></div>
         <div class="rv-cell rv-cell-ja${nj || sub ? '' : ' is-empty'}">${ja}</div>
         <div class="rv-cell rv-cell-pt${np ? '' : ' is-empty'}">${pt}</div>
+        <div class="rv-cell-notes"></div>
         <div class="rv-row-notes" hidden></div>
       </div>`;
   }
@@ -610,6 +612,7 @@
         <div class="rv-gutter"><button class="rv-add" data-add="${ri}" title="Perguntar sobre este parágrafo" aria-label="Perguntar sobre este parágrafo">?</button></div>
         <div class="rv-cell rv-cell-ja"><p class="rv-text" lang="ja" data-side="ja" data-p="${i}" data-seg="${k}" data-t="${t.num}">${esc(r.seg[k])}</p></div>
         <div class="rv-cell rv-cell-pt"><p class="rv-text" data-side="pt" data-p="${j}" data-t="${t.num}">${inlineMd(t.pt[j])}</p></div>
+        <div class="rv-cell-notes"></div>
         <div class="rv-row-notes" hidden></div>
       </div>`;
   }
@@ -708,6 +711,7 @@
     S.found.clear();
     $$('#rvContent .rv-text').forEach(el => decorate(el));
     renderRowNotes();
+    renderMargin();
     updateTopicCounts();
   }
 
@@ -723,6 +727,95 @@
       const label = its.some(it => it.fio) ? '<span class="rv-row-notes-label">Sobre o capítulo:</span>' : '';
       box.innerHTML = label + its.map(it => `<button class="rv-row-note t-${kind(it)}" data-id="${it.id}" title="${esc(itemTooltip(it))}">${it.pergunta ? '?' : '◇'} ${esc(chipText(it))}</button>`).join('');
     });
+  }
+
+  // ─── Notas na margem ────────────────────────────────────────
+  // Cada anotação vira um cartão na coluna da direita, na linha do seu trecho
+  // (a marca principal; se ela não aparece, a do outro lado).
+  function renderMargin() {
+    const boxes = $$('#rvContent .rv-cell-notes');
+    boxes.forEach(b => { b.innerHTML = ''; });
+    if (!boxes.length) return;
+    const first = new Map();
+    for (const m of $$('#rvContent mark.rv-mk')) {
+      const id = m.dataset.id, par = m.classList.contains('is-par');
+      const cur = first.get(id);
+      if (!cur || (cur.par && !par)) first.set(id, { m, par });
+    }
+    const byRow = new Map();
+    for (const it of S.doc.itens) {
+      if (it.capitulo !== S.cur.cid || !first.has(it.id)) continue;
+      const m = first.get(it.id).m, row = m.closest('.rv-row, .rv-topic-head');
+      if (!row) continue;
+      if (!byRow.has(row)) byRow.set(row, []);
+      byRow.get(row).push({ it, m });
+    }
+    for (const [row, list] of byRow) {
+      list.sort((a, b) => (a.m.compareDocumentPosition(b.m) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1);
+      const box = $('.rv-cell-notes', row);
+      if (box) box.innerHTML = list.map(({ it }) => marginCard(it)).join('');
+    }
+    if (S.curCard && !cardEl(S.curCard)) S.curCard = null;
+    if (S.curCard) setCurCard(S.curCard, false);
+  }
+
+  function cardEl(id) { return $(`#rvContent .rv-mcard[data-id="${CSS.escape(id)}"]`); }
+
+  function marginCard(it) {
+    const oq = openQuestions(it);
+    let body = '';
+    if (it.pergunta) body = `<p class="rv-mcard-text">${esc(it.nota || '')}</p>`;
+    else if (it.tipo === 'sugestao') {
+      body = `<p class="rv-mcard-prop">${esc(it.proposta || '')}</p>` +
+        (it.nota ? `<p class="rv-mcard-text">${esc(it.nota)}</p>` : '');
+    } else {
+      const head = it.tipo === 'conceito'
+        ? `<span class="ja" lang="ja">${esc(it.termo || '')}</span>${it.leitura ? ` <span class="rd">${esc(it.leitura)}</span>` : ''}`
+        : esc(it.titulo || '');
+      let txt = it.tipo === 'conceito' ? (it.explicacao || it.nota || '') : (it.nota || '');
+      if (it.titulo && txt.startsWith(it.titulo)) txt = txt.slice(it.titulo.length).trim();
+      body = (head ? `<p class="rv-mcard-term">${head}</p>` : '') + `<p class="rv-mcard-text">${esc(txt)}</p>`;
+    }
+    const st = oq.total ? `<span class="rv-mcard-q${oq.n ? '' : ' is-ok'}">${oq.n ? '? aguardando resposta' : '✓ respondida'}</span>`
+      : it.status !== 'pendente' ? `<span class="rv-mcard-st">${esc(it.status)}</span>` : '';
+    return `<div class="rv-mcard t-${kind(it)}${it.status !== 'pendente' ? ' is-closed' : ''}" data-id="${esc(it.id)}" tabindex="0">
+        <div class="rv-mcard-type">${tipoNome(it)}${st}</div>${body}</div>`;
+  }
+
+  function hotItem(id, on) {
+    $$(`#rvContent [data-id="${CSS.escape(id)}"]`).forEach(el => el.classList.toggle('is-hot', on));
+  }
+
+  // Cartão atual (teclado j/k ou clique): realçado, com as marcas acesas nos dois lados
+  function setCurCard(id, scroll) {
+    $$('#rvContent .is-cur').forEach(el => el.classList.remove('is-cur'));
+    S.curCard = id;
+    if (!id) return;
+    $$(`#rvContent [data-id="${CSS.escape(id)}"]`).forEach(el => el.classList.add('is-cur'));
+    if (scroll) {
+      const m = $(`#rvContent mark[data-id="${CSS.escape(id)}"]`) || cardEl(id);
+      if (m) m.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }
+
+  function stepCard(d) {
+    const cards = $$('#rvContent .rv-mcard').filter(c => c.offsetParent);
+    if (!cards.length) return false;
+    let i = cards.findIndex(c => c.dataset.id === S.curCard);
+    if (i < 0) {
+      // sem cartão atual: parte do primeiro que aparece na tela
+      i = cards.findIndex(c => c.getBoundingClientRect().bottom > innerHeight * .15);
+      if (i < 0) i = cards.length;
+      if (d > 0) i -= 1;
+    }
+    i = Math.max(0, Math.min(cards.length - 1, i + d));
+    setCurCard(cards[i].dataset.id, true);
+    return true;
+  }
+
+  function marginOn() {
+    const b = $('#rvContent .rv-cell-notes');
+    return !!b && getComputedStyle(b).display !== 'none';
   }
 
   // Conceito e comentário são, para quem lê, a mesma coisa: a nota do tradutor (uma cor, um nome)
@@ -1322,10 +1415,22 @@
           add.getBoundingClientRect());
         return;
       }
+      const card = e.target.closest('.rv-mcard');
+      if (card) { setCurCard(card.dataset.id, false); editItem(card.dataset.id, card); return; }
       const chip = e.target.closest('.rv-row-note');
       if (chip) { editItem(chip.dataset.id, chip); return; }
       const mk = e.target.closest('mark.rv-mk');
       if (mk && window.getSelection().isCollapsed) editItem(mk.dataset.id, mk);
+    });
+
+    // Passar o mouse numa nota acende o trecho nos dois lados (e na marca, acende o cartão)
+    $('#rvContent').addEventListener('mouseover', e => {
+      const el = e.target.closest('.rv-mcard, mark.rv-mk');
+      if (el && !el.contains(e.relatedTarget)) hotItem(el.dataset.id, true);
+    });
+    $('#rvContent').addEventListener('mouseout', e => {
+      const el = e.target.closest('.rv-mcard, mark.rv-mk');
+      if (el && !el.contains(e.relatedTarget)) hotItem(el.dataset.id, false);
     });
 
     // Seleção
@@ -1387,7 +1492,7 @@
       $('#rvHelpBox')?.remove();
     });
     document.addEventListener('mousedown', e => {
-      if ($('#rvPop').hidden || e.target.closest('#rvPop, #rvSelBar, mark.rv-mk, .rv-row-note, [data-add], #rvPanel')) return;
+      if ($('#rvPop').hidden || e.target.closest('#rvPop, #rvSelBar, mark.rv-mk, .rv-row-note, .rv-mcard, [data-add], #rvPanel')) return;
       if (!S.form.dirty && !askPending()) closeForm(true);
     });
 
@@ -1398,6 +1503,13 @@
         return;
       }
       if (e.target.closest('input, textarea, select')) return;
+      // j / k: próxima e anterior nota da margem; Enter abre a nota
+      if (!e.altKey && !e.metaKey && !e.ctrlKey && marginOn()) {
+        if (e.key === 'j' || e.key === 'k') { if (stepCard(e.key === 'j' ? 1 : -1)) e.preventDefault(); return; }
+        if (e.key === 'Enter' && S.curCard && $('#rvPop').hidden && cardEl(S.curCard)) {
+          e.preventDefault(); editItem(S.curCard, cardEl(S.curCard)); return;
+        }
+      }
       if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); stepChapter(-1); }
       if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); stepChapter(1); }
     });
