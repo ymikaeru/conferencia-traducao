@@ -182,11 +182,12 @@
     S.vols.push({ v: 1, ja: idx.title_ja, pt: idx.title_pt });
     const push = (a, grupo, labelJa) => S.chapters.push({
       cid: a.id, vol: 1, k: S.chapters.length, grupo,
-      sub: { label_ja: labelJa || a.title_ja || '', title_pt: (S.ptLivro[a.id] && S.ptLivro[a.id].titulo) || a.title_pt || a.id, topics: [] },
+      sub: { label_ja: labelJa || a.title_ja || '', title_pt: (S.ptLivro[a.id] && S.ptLivro[a.id].titulo) || (S.original[a.id] ? (a.title_ja || a.id) + ' — a traduzir' : a.title_pt || a.id), topics: [] },
     });
     for (const c of orig.capitulos) {
       const a = c.id && arts.get(c.id);
-      if (!a || S.original[c.id] || !S.ptLivro[c.id]) continue;
+      // capítulo do original que o livro não traz (弥勒三会): entra sem português, marcado "a traduzir"
+      if (!a || S.original[c.id]) continue;
       S.original[c.id] = c;
       push(a, c.parte || '', c.titulo);
     }
@@ -544,7 +545,7 @@
     const meta = OBRA.artigo
       ? [`${OBRA.pt} · artigo ${info.k + 1} de ${S.chapters.length}`, ch.fonte ? `<span lang="ja">${esc(ch.fonte)}</span>` : '',
         OBRA_ID === 'bunmei' && !ch.original ? 'japonês modernizado do site (sem o original)' : '',
-        OBRA_ID === 'bunmei' && ch.ptLivro ? 'português: ' + esc(ch.ptLivro) : '']
+        OBRA_ID === 'bunmei' ? (ch.ptLivro ? 'português: ' + esc(ch.ptLivro) : 'português: não está no livro — a traduzir') : '']
       : [`Volume ${vol} · ${esc(volTitlePt(vol))} · ${ch.topics.length} tópicos`];
     if (S.mode !== 'github') meta.push(`<a href="reader.html?pub=${OBRA.pub}&id=${encodeURIComponent(cid)}" target="_blank" rel="noopener">abrir no leitor</a>`);
     let html = `<header class="rv-chapter-head">
@@ -593,7 +594,7 @@
     const ja = nj ? r.ja.map(i => `<p class="rv-text" lang="ja" data-side="ja" data-p="${i}" data-t="${t.num}">${esc(t.ja[i])}</p>`).join('')
       : sub ? '' : '<span>Sem parágrafo correspondente no japonês</span>';
     const pt = np ? r.pt.map(j => `<p class="rv-text" data-side="pt" data-p="${j}" data-t="${t.num}">${inlineMd(t.pt[j])}</p>`).join('')
-      : '<span>Sem tradução correspondente</span>';
+      : `<span>${OBRA_ID === 'bunmei' && !t.pt.length ? 'A traduzir' : 'Sem tradução correspondente'}</span>`;
     return `<div class="rv-row${isQ ? ' is-q' : ''}${isNote ? ' is-note' : ''}" id="t-${pad3(t.num)}-r${ri}" data-t="${t.num}" data-r="${ri}">
         <div class="rv-gutter"><button class="rv-add" data-add="${ri}" title="Perguntar sobre este parágrafo" aria-label="Perguntar sobre este parágrafo">?</button></div>
         <div class="rv-cell rv-cell-ja${nj || sub ? '' : ' is-empty'}">${ja}</div>
