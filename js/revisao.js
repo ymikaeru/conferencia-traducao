@@ -17,7 +17,7 @@
   const LS_TOKEN = 'revisao_gh_token';
   const LS_DOC = 'revisao_shinchi_doc_v1';
   const LS_POS = 'revisao_shinchi_pos';
-  const LS_HELP = 'revisao_ajuda_vista';
+  const LS_HELP = 'revisao_ajuda_vista2';
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 
@@ -556,7 +556,7 @@
       if (!at) continue;
       wrapRange(el, at[0], at[1], () => {
         const m = document.createElement('mark');
-        m.className = `rv-mk rv-mk-${it.tipo}${it.status !== 'pendente' ? ' is-closed' : ''}`;
+        m.className = `rv-mk rv-mk-${kind(it)}${it.status !== 'pendente' ? ' is-closed' : ''}`;
         m.dataset.id = it.id;
         m.title = itemTooltip(it);
         return m;
@@ -569,7 +569,7 @@
       if (!at) continue;
       wrapRange(el, at[0], at[1], () => {
         const m = document.createElement('mark');
-        m.className = `rv-mk rv-mk-${it.tipo} is-par${it.status !== 'pendente' ? ' is-closed' : ''}`;
+        m.className = `rv-mk rv-mk-${kind(it)} is-par${it.status !== 'pendente' ? ' is-closed' : ''}`;
         m.dataset.id = it.id;
         m.title = itemTooltip(it);
         return m;
@@ -578,12 +578,10 @@
   }
 
   function itemTooltip(it) {
-    const tipo = it.pergunta ? 'Pergunta' : { sugestao: 'Sugestão', conceito: 'Conceito', comentario: 'Comentário' }[it.tipo];
-    let s = tipo;
-    if (it.proposta) s += ': ' + it.proposta;
-    else if (it.tipo === 'conceito') s += ': ' + [it.termo, it.leitura].filter(Boolean).join(' · ');
-    if (it.nota) s += '\n' + it.nota;
-    return s;
+    if (it.pergunta) return 'Sua pergunta: ' + (it.nota || '');
+    if (it.tipo === 'sugestao') return 'Sugestão de tradução: ' + (it.proposta || '');
+    const head = it.titulo || [it.termo, it.leitura].filter(Boolean).join(' · ');
+    return 'Nota do tradutor' + (head ? ': ' + head : '');
   }
 
   function decorateAll() {
@@ -603,8 +601,24 @@
         ps.some(([s, p]) => s === it.lado && p === it.paragrafo));
       box.hidden = !its.length;
       const label = its.some(it => it.fio) ? '<span class="rv-row-notes-label">Sobre o capítulo:</span>' : '';
-      box.innerHTML = label + its.map(it => `<button class="rv-row-note" data-id="${it.id}" title="${esc(itemTooltip(it))}">${it.pergunta ? '?' : '◇'} ${esc(chipText(it))}</button>`).join('');
+      box.innerHTML = label + its.map(it => `<button class="rv-row-note t-${kind(it)}" data-id="${it.id}" title="${esc(itemTooltip(it))}">${it.pergunta ? '?' : '◇'} ${esc(chipText(it))}</button>`).join('');
     });
+  }
+
+  // Conceito e comentário são, para quem lê, a mesma coisa: a nota do tradutor (uma cor, um nome)
+  function kind(it) {
+    return it.pergunta ? 'comentario' : it.tipo === 'sugestao' ? 'sugestao' : 'conceito';
+  }
+
+  function tipoNome(it) {
+    return it.pergunta ? 'Sua pergunta' : it.tipo === 'sugestao' ? 'Sugestão de tradução' : 'Nota do tradutor';
+  }
+
+  // Primeira linha como texto curto; o resto vai para "Ler mais"
+  function splitLead(txt) {
+    const t = (txt || '').trim();
+    const i = t.indexOf('\n');
+    return i < 0 ? [t, ''] : [t.slice(0, i).trim(), t.slice(i + 1).trim()];
   }
 
   function chipText(it) {
@@ -689,6 +703,7 @@
     const q = $('#rvPopQuote');
     q.textContent = a.trecho || '(parágrafo inteiro)';
     q.lang = a.lado === 'ja' ? 'ja' : 'pt';
+    q.hidden = view && !a.trecho;
 
     f.proposta.value = it ? (it.proposta || '') : (a.lado === 'pt' ? a.trecho : '');
     f.termo.value = it ? (it.termo || '') : (a.lado === 'ja' ? a.trecho : '');
@@ -712,6 +727,7 @@
 
   function whereOf(a) {
     const info = chapInfo(a.capitulo);
+    if (a.fio) return `Vol. ${a.volume} · ${info ? info.sub.label_ja || '' : a.capitulo} · sobre o capítulo inteiro`;
     return `Vol. ${a.volume} · ${info ? info.sub.label_ja || '' : a.capitulo} · tópico ${pad3(a.topico)} · ${a.paragrafo < 0 ? 'título' : '§' + (a.paragrafo + 1)} · ${a.lado === 'ja' ? 'japonês' : 'português'}`;
   }
 
@@ -769,6 +785,7 @@
     const q = $('#rvPopQuote');
     q.textContent = a.trecho || '(parágrafo inteiro)';
     q.lang = a.lado === 'ja' ? 'ja' : 'pt';
+    q.hidden = false;
     setChips(CHIPS_TRECHO);
     $('#rvAsk').value = '';
     pop.hidden = false;
@@ -816,10 +833,9 @@
       <h2>Como usar</h2>
       <ol>
         <li>Toque numa marca colorida para ler a nota:
-          <span class="sw sw-sug">sugestão de tradução</span>
-          <span class="sw sw-con">conceito que se perde ao traduzir</span>
-          <span class="sw sw-com">comentário</span></li>
-        <li>Embaixo da nota, escreva sua pergunta. Para perguntar sobre outro trecho, selecione-o e toque em <b>Perguntar</b>.</li>
+          <span class="sw sw-con">nota do tradutor</span>
+          <span class="sw sw-sug">sugestão de tradução</span></li>
+        <li>Embaixo da nota, escreva sua pergunta. Para perguntar sobre outro trecho, selecione-o e toque em <b>Perguntar</b>; a sua pergunta fica marcada em <span class="sw sw-com">cinza</span>.</li>
         <li>Eu respondo dentro da própria nota.</li>
       </ol>
     </section>`;
@@ -844,27 +860,35 @@
 
   // Leitura: o que a anotação diz, sem campos de edição
   function renderView(it) {
-    const tipo = { sugestao: 'Sugestão', conceito: 'Conceito', comentario: 'Comentário' }[it.tipo];
     const tag = $('#rvViewType');
-    tag.className = 'rv-view-type t-' + it.tipo;
+    tag.className = 'rv-view-type t-' + kind(it);
     const oq = openQuestions(it);
     const extra = oq.total ? (oq.n ? 'aguardando resposta' : 'respondida') : it.status !== 'pendente' ? it.status : '';
-    tag.innerHTML = `${it.pergunta ? 'Sua pergunta' : tipo}${extra ? ` <span class="st">· ${esc(extra)}</span>` : ''}`;
+    tag.innerHTML = `${tipoNome(it)}${extra ? ` <span class="st">· ${esc(extra)}</span>` : ''}`;
     setChips(CHIPS_NOTA);
     let h = '';
     if (it.par && it.par.trecho) {
       h += `<p class="rv-view-par">No ${it.par.lado === 'ja' ? 'japonês' : 'português'}: <q${it.par.lado === 'ja' ? ' lang="ja"' : ''}>${esc(it.par.trecho)}</q></p>`;
     }
-    if (it.tipo === 'conceito') {
-      if (it.termo || it.leitura) h += `<p class="rv-view-term"><span class="ja" lang="ja">${esc(it.termo || '')}</span>${it.leitura ? `<span class="rd">${esc(it.leitura)}</span>` : ''}</p>`;
-      if (it.explicacao) h += `<div class="rv-view-label">O que se perde na tradução</div><p class="rv-view-lead">${esc(it.explicacao)}</p>`;
-      if (it.proposta) h += `<div class="rv-view-label">Sugerido também no texto</div><p class="rv-view-prop">${esc(it.proposta)}</p>`;
-      if (it.nota) h += `<div class="rv-view-label">Nota completa</div><p class="rv-view-text">${esc(it.nota)}</p>`;
-    } else if (it.tipo === 'sugestao') {
+    if (it.tipo === 'sugestao') {
       h += `<div class="rv-view-label">Nova redação</div><p class="rv-view-prop">${esc(it.proposta || '')}</p>`;
-      if (it.nota) h += `<div class="rv-view-label">Observação</div><p class="rv-view-text">${esc(it.nota)}</p>`;
+      if (it.nota) h += `<div class="rv-view-label">Por quê</div><p class="rv-view-text">${esc(it.nota)}</p>`;
     } else if (!it.pergunta) {
-      h += `<p class="rv-view-text">${esc(it.nota || '')}</p>`;
+      let lead, rest;
+      if (it.tipo === 'conceito') {
+        if (it.termo || it.leitura) h += `<p class="rv-view-term"><span class="ja" lang="ja">${esc(it.termo || '')}</span>${it.leitura ? `<span class="rd">${esc(it.leitura)}</span>` : ''}</p>`;
+        [lead, rest] = it.explicacao ? [it.explicacao.trim(), (it.nota || '').trim()] : splitLead(it.nota);
+      } else {
+        const lines = (it.nota || '').split('\n');
+        if (it.titulo) {
+          h += `<p class="rv-view-title">${esc(it.titulo)}</p>`;
+          if (lines[0].trim() === it.titulo.trim()) lines.shift();
+        }
+        [lead, rest] = splitLead(lines.join('\n'));
+      }
+      if (lead) h += `<p class="rv-view-lead">${esc(lead)}</p>`;
+      if (it.proposta) h += `<div class="rv-view-label">Sugerido também no texto</div><p class="rv-view-prop">${esc(it.proposta)}</p>`;
+      if (rest) h += `<details class="rv-view-more"><summary>Ler mais</summary><p class="rv-view-text">${esc(rest)}</p></details>`;
     }
     h += qaHtml(it);
     $('#rvView').innerHTML = h;
@@ -1042,7 +1066,7 @@
         : here && it.par && S.found.get(it.id + '#par') === false
           ? `<div class="rv-item-warn">Trecho não encontrado no ${it.par.lado === 'ja' ? 'japonês' : 'português'}: o texto mudou?</div>` : '';
       return `<button class="rv-item" data-open="${it.id}">
-          <div class="rv-item-top"><span class="rv-dot t-${it.tipo}"></span>${where}${qBadge(it)}<span class="rv-item-status s-${it.status}">${st}</span></div>
+          <div class="rv-item-top"><span class="rv-dot t-${kind(it)}"></span>${where}${qBadge(it)}<span class="rv-item-status s-${it.status}">${st}</span></div>
           <div class="rv-item-body">${body}</div>
           ${note ? `<div class="rv-item-note">${esc(note)}</div>` : ''}${lost}
         </button>`;
@@ -1058,7 +1082,7 @@
   function conceptsHtml() {
     const cs = S.doc.itens.filter(it => it.tipo === 'conceito');
     if (!cs.length) {
-      return `<p class="rv-empty">Nenhum conceito registrado ainda.</p>`;
+      return `<p class="rv-empty">Nenhum termo registrado ainda.</p>`;
     }
     cs.sort((a, b) => (a.leitura || a.termo || '').localeCompare(b.leitura || b.termo || '', 'pt'));
     return cs.map(c => `<div class="rv-concept" data-open="${c.id}">

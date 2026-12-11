@@ -295,6 +295,7 @@ mark.rv-mk.is-focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .rv-row-notes { grid-column: 2 / -1; padding: 0 22px 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .rv-row-notes-label { font-size: 12px; color: var(--text-muted); margin-right: 2px; }
 .rv-topic-q { font-weight: 600; color: var(--accent); }
+.rv-row-note.t-conceito { background: var(--mk-con); }
 .rv-row-note {
   font-size: 12.5px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
   background: var(--mk-com); border: 0; color: var(--text-main); max-width: 100%;
@@ -451,6 +452,12 @@ body.is-connect .rv-tools { visibility: hidden; }
 .rv-view-label { font-size: 12px; color: var(--text-muted); margin: 10px 0 2px; }
 .rv-view-lead { font-family: var(--font-serif); font-size: 16.5px; line-height: 1.45; margin: 0; }
 .rv-view-text { font-size: 14px; line-height: 1.5; white-space: pre-line; margin: 0; }
+.rv-view-title { font-family: var(--font-serif); font-size: 18px; font-weight: 600; line-height: 1.35; margin: 2px 0 4px; }
+.rv-view-more { margin-top: 10px; }
+.rv-view-more > summary { cursor: pointer; list-style: none; display: inline-block; font-size: 14px; color: var(--accent); padding: 4px 0; }
+.rv-view-more > summary::-webkit-details-marker { display: none; }
+.rv-view-more > summary::after { content: ' ›'; }
+.rv-view-more[open] > summary { display: none; }
 .rv-view-prop { font-family: var(--font-serif); font-size: 16.5px; line-height: 1.45; margin: 0; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--mk-sug); }
 
 /* ─── Perguntas ─────────────────────────────────────────────── */
