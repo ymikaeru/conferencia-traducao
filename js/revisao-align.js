@@ -264,6 +264,17 @@
   // Português: "## Título" e os parágrafos.
   const JA_SOURCE = /(発行|執筆|未発表|^『)/;
 
+  // Pareamento fixado à mão (["0|0", "|1", "1|2,3", "2,3|4"]: japonês|português, índices dos parágrafos).
+  // Só vale se cobrir todos os parágrafos dos dois lados, em ordem; senão, fica o automático.
+  function fixedRows(spec, I, J) {
+    if (!Array.isArray(spec) || !spec.length) return null;
+    const idx = s => s ? s.split(',').map(Number) : [];
+    const rows = spec.map(r => { const [a, b] = String(r).split('|'); return { ja: idx(a), pt: idx(b || '') }; });
+    const ja = rows.flatMap(r => r.ja), pt = rows.flatMap(r => r.pt);
+    const ok = (v, n) => v.length === n && v.every((x, i) => x === i);
+    return ok(ja, I) && ok(pt, J) ? rows : null;
+  }
+
   function buildArticle(item) {
     const jf = (item.content_jp_formatted || item.content || '').replace(/\r\n/g, '\n');
     let ja = jf.split(/\n\s*\n/).map(s => s.replace(/\s*\n\s*/g, '').trim()).filter(Boolean);
@@ -282,7 +293,7 @@
     const m = md.match(/^#{1,3}\s+(.+)\n?/);
     if (m) { titlePt = m[1].trim(); body = md.slice(m[0].length); }
     const pt = ptParas(body);
-    const rows = alignParas(ja, pt, true);
+    const rows = fixedRows(item.alinhamento, ja.length, pt.length) || alignParas(ja, pt, true);
     // Parágrafo japonês longo que a tradução dividiu em vários: parte nas frases
     // que correspondem a cada parágrafo português (o parágrafo do original não muda)
     const c = (pt.reduce((a, p) => a + lenPt(p), 0) || 1) / (ja.reduce((a, p) => a + lenJa(p), 0) || 1);

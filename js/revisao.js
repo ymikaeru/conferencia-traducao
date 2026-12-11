@@ -36,13 +36,13 @@
       artigo: true,
       load: loadBunmei,
       // Japonês: o original da época (data/bunmei_original_ja.json); sem ele, o modernizado do site.
-      // Português: o livro O Nascimento da Nova Civilização (data/bunmei_pt_cmu.json); sem ele, a tradução do site.
+      // Português: só o livro O Nascimento da Nova Civilização (data/bunmei_pt_cmu.json); a tradução do site não entra.
       build: (item, info) => {
         const o = S.original[info.cid];
         if (!o) return A.buildArticle(item);
         const ja = [o.titulo, '『文明の創造』原文（御論文）', ...o.paras].join('\n\n');
         const p = S.ptLivro[info.cid];
-        const pt = p ? { content_ptbr: ['## ' + p.titulo, ...p.paras].join('\n\n') } : {};
+        const pt = { content_ptbr: p ? ['## ' + p.titulo, ...p.paras].join('\n\n') : '', alinhamento: S.alinhamento[info.cid] };
         return Object.assign(A.buildArticle(Object.assign({}, item, { content_jp_formatted: ja, content: ja }, pt)),
           { original: true, ptLivro: p ? `${S.ptFonte}, p. ${p.paginas[0]}${p.paginas[1] !== p.paginas[0] ? '–' + p.paginas[1] : ''}` : '' });
       },
@@ -68,6 +68,7 @@
     original: {},          // Bunmei: id → capítulo do original (bunmei_original_ja.json)
     ptLivro: {},           // Bunmei: id → capítulo do livro em português (bunmei_pt_cmu.json)
     ptFonte: '',
+    alinhamento: {},       // Bunmei: id → pareamento fixado à mão (data/bunmei_alinhamento.json)
     chapters: [],          // [{ cid, vol, sub: { label_ja, title_pt, topics }, k, grupo }] na ordem do livro
     cur: null,             // { cid, vol, sub, ch }
     doc: emptyDoc(),
@@ -165,13 +166,15 @@
   }
 
   // Bunmei no Sozo: cada artigo é um ensinamento de um tópico só. Ordem e partes do original
-  // (総篇, 科学篇, 宗教篇, 天国篇); depois, os artigos do índice que são versões publicadas antes.
+  // (総篇, 科学篇, 宗教篇, 天国篇). Só entram os capítulos que estão no livro em português.
   async function loadBunmei() {
-    const [idx, orig, livro] = await Promise.all([
+    const [idx, orig, livro, alin] = await Promise.all([
       getJSON('data/bunmei_sozo_index.json'),
       getJSON('data/bunmei_original_ja.json').catch(() => ({ capitulos: [] })),
       getJSON('data/bunmei_pt_cmu.json').catch(() => ({ capitulos: {} })),
+      getJSON('data/bunmei_alinhamento.json').catch(() => ({})),
     ]);
+    S.alinhamento = alin.capitulos || {};
     S.ptLivro = livro.capitulos || {};
     S.ptFonte = livro.fonte || '';
     const arts = new Map();
@@ -183,13 +186,10 @@
     });
     for (const c of orig.capitulos) {
       const a = c.id && arts.get(c.id);
-      if (!a || S.original[c.id]) continue;
+      if (!a || S.original[c.id] || !S.ptLivro[c.id]) continue;
       S.original[c.id] = c;
       push(a, c.parte || '', c.titulo);
     }
-    const resto = [...arts.values()].filter(a => !S.original[a.id]);
-    const pubs = [...new Set(resto.map(a => a.publication || ''))];
-    for (const pub of pubs) resto.filter(a => (a.publication || '') === pub).forEach(a => push(a, 'Outras versões · ' + pub));
   }
 
   async function loadItem(cid) {
@@ -544,7 +544,7 @@
     const meta = OBRA.artigo
       ? [`${OBRA.pt} · artigo ${info.k + 1} de ${S.chapters.length}`, ch.fonte ? `<span lang="ja">${esc(ch.fonte)}</span>` : '',
         OBRA_ID === 'bunmei' && !ch.original ? 'japonês modernizado do site (sem o original)' : '',
-        OBRA_ID === 'bunmei' ? (ch.ptLivro ? 'português: ' + esc(ch.ptLivro) : 'português: tradução do site') : '']
+        OBRA_ID === 'bunmei' && ch.ptLivro ? 'português: ' + esc(ch.ptLivro) : '']
       : [`Volume ${vol} · ${esc(volTitlePt(vol))} · ${ch.topics.length} tópicos`];
     if (S.mode !== 'github') meta.push(`<a href="reader.html?pub=${OBRA.pub}&id=${encodeURIComponent(cid)}" target="_blank" rel="noopener">abrir no leitor</a>`);
     let html = `<header class="rv-chapter-head">
@@ -585,15 +585,17 @@
   function rowHtml(t, r, ri) {
     if (r.seg) return r.seg.map((g, k) => segRowHtml(t, r, ri, k)).join('');
     const nj = r.ja.length, np = r.pt.length;
+    // Linha só com subtítulo do livro ("## …"): é natural não ter japonês, sem aviso
+    const sub = !nj && np && r.pt.every(j => /^#{2,3}\s/.test(t.pt[j]));
     const isQ = r.pt.some(j => A.ptKind(t.pt[j]) === 'q') || (ri === 0 && r.ja.some(i => i === 0 && A.jaKind(t.ja[0]) === 'q'));
     const isNote = r.ja.some(i => A.jaKind(t.ja[i]) === 'note') || r.pt.some(j => A.ptKind(t.pt[j]) === 'note');
     const ja = nj ? r.ja.map(i => `<p class="rv-text" lang="ja" data-side="ja" data-p="${i}" data-t="${t.num}">${esc(t.ja[i])}</p>`).join('')
-      : '<span>Sem parágrafo correspondente no japonês</span>';
+      : sub ? '' : '<span>Sem parágrafo correspondente no japonês</span>';
     const pt = np ? r.pt.map(j => `<p class="rv-text" data-side="pt" data-p="${j}" data-t="${t.num}">${inlineMd(t.pt[j])}</p>`).join('')
       : '<span>Sem tradução correspondente</span>';
     return `<div class="rv-row${isQ ? ' is-q' : ''}${isNote ? ' is-note' : ''}" id="t-${pad3(t.num)}-r${ri}" data-t="${t.num}" data-r="${ri}">
         <div class="rv-gutter"><button class="rv-add" data-add="${ri}" title="Perguntar sobre este parágrafo" aria-label="Perguntar sobre este parágrafo">?</button></div>
-        <div class="rv-cell rv-cell-ja${nj ? '' : ' is-empty'}">${ja}</div>
+        <div class="rv-cell rv-cell-ja${nj || sub ? '' : ' is-empty'}">${ja}</div>
         <div class="rv-cell rv-cell-pt${np ? '' : ' is-empty'}">${pt}</div>
         <div class="rv-row-notes" hidden></div>
       </div>`;
