@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=Noto+Serif+JP:wght@400;600&display=swap">
-  <link rel="stylesheet" href="css/revisao.css?v=811c0775">
+  <link rel="stylesheet" href="css/revisao.css?v=7edce57a">
   <link rel="icon" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -19,7 +19,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Conferência">
   <meta name="theme-color" content="#8B6500">
-  <script>window.REVISAO_CONFIG = {"github": {"owner": "ymikaeru", "repo": "new_mioshie_zenshu", "dataRef": "main", "notesBranch": "revisao-anotacoes", "notesPath": "revisao/sugestoes.json"}};</script>
+  <script>window.REVISAO_CONFIG = {"github": {"owner": "ymikaeru", "repo": "new_mioshie_zenshu", "dataRef": "main", "notesBranch": "revisao-anotacoes"}};</script>
 
   <script>
     (function () {
@@ -29,9 +29,9 @@
       if (f) document.documentElement.style.setProperty('--rv-font', f + 'px');
     })();
   </script>
-  <script src="js/revisao-align.js?v=eff7d09c" defer></script>
+  <script src="js/revisao-align.js?v=2191282a" defer></script>
   <script src="js/revisao-github.js?v=24755426" defer></script>
-  <script src="js/revisao.js?v=31cb3271" defer></script>
+  <script src="js/revisao.js?v=7920ee01" defer></script>
 </head>
 
 <body>
@@ -40,8 +40,8 @@
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
     <a class="rv-brand" href="index.html" title="Voltar ao site">
-      <span class="rv-brand-ja">神智之光</span>
-      <span class="rv-brand-pt">Conferência · Shinchi no Hikari</span>
+      <span class="rv-brand-ja"></span>
+      <span class="rv-brand-pt">Conferência da tradução</span>
     </a>
 
     <nav class="rv-chapnav" aria-label="Capítulos">
@@ -71,6 +71,8 @@
 
   <div class="rv-layout">
     <aside class="rv-side" id="rvSide" aria-label="Índice">
+      <label class="rv-side-label" for="rvObra">Obra</label>
+      <select id="rvObra" class="rv-select rv-obra"></select>
       <label class="rv-side-label" for="rvVol">Volume</label>
       <select id="rvVol" class="rv-select"></select>
       <div class="rv-side-list" id="rvChapters"></div>

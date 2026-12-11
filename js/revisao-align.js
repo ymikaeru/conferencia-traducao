@@ -128,6 +128,8 @@
   }
   function jaKind(p) {
     if (/^（注）/.test(p) || /^〔[^〕]*〕$/.test(p)) return 'note';
+    // Linha curta sem pontuação final: título ou cabeçalho (文明の創造 / 序文)
+    if (p.replace(/\s/g, '').length < 30 && !/[。」』）)？?！!]$/.test(p)) return 'h';
     if (/(か|下さい|ください|願います|願いたい|申し上げます|伺います)[。？?]?[」』]?$/.test(p)) return 'q';
     return '';
   }
@@ -136,6 +138,7 @@
   const BEADS = [
     [1, 1, 0], [1, 2, 2.2], [2, 1, 2.2], [2, 2, 4.0],
     [1, 3, 4.4], [3, 1, 4.4], [1, 4, 6.5], [4, 1, 6.5],
+    [1, 5, 8.5], [1, 6, 10.5],
     [1, 0, 6.0], [0, 1, 6.0],
   ];
 
@@ -169,6 +172,9 @@
       const noteJ = kj.slice(i0, i0 + n).filter(k => k === 'note').length;
       const noteP = kp.slice(j0, j0 + m).filter(k => k === 'note').length;
       if (noteJ || noteP) return (n === 1 && m === 1 && noteJ && noteP) ? -2 : 9;
+      // Cabeçalho japonês não se junta a parágrafo de texto
+      const hJ = kj.slice(i0, i0 + n).filter(k => k === 'h').length;
+      if (hJ && (n > 1 || lp[j0] > 60 || m > 1)) return 6 + hJ;
       // Diferença de tamanho (Huber: a tradução às vezes resume ou amplia muito)
       const d = Math.abs(b - c * a) / Math.sqrt(c * a + b + 40);
       let x = d <= 2 ? d * d / 2.5 : 1.6 + (d - 2) * 1.2;
@@ -195,7 +201,7 @@
           const prev = D[i - n][j - m];
           if (prev >= INF) continue;
           let x = cost(i - n, n, j - m, m);
-          if (x === null) x = (n === 0 && (kp[j - 1] === 'q' || kp[j - 1] === 'a')) ? 4 : 0;
+          if (x === null) x = (n === 0 && (kp[j - 1] === 'q' || kp[j - 1] === 'a')) ? 4 : (m === 0 && kj[i - 1] === 'h') ? -4 : 0;
           const tot = prev + pen + x;
           if (tot < D[i][j]) { D[i][j] = tot; B[i][j] = k; }
         }
@@ -244,7 +250,77 @@
     return { headerPt: pt.header.trim(), headerJa: ja.header, topics, missingJa };
   }
 
-  const api = { splitPtTopics, splitJaTopics, jaParas, ptParas, alignParas, buildChapter, stripMd, ptKind, jaKind };
+  // ─── Artigo de um tópico só (Bunmei no Sozo e afins) ────────
+  // Japonês: content_jp_formatted, parágrafos separados por linha em branco;
+  // o 1º é o título e o 2º, a fonte (『栄光』…発行 / 未発表…執筆).
+  // Português: "## Título" e os parágrafos.
+  const JA_SOURCE = /(発行|執筆|未発表|^『)/;
+
+  function buildArticle(item) {
+    const jf = (item.content_jp_formatted || item.content || '').replace(/\r\n/g, '\n');
+    let ja = jf.split(/\n\s*\n/).map(s => s.replace(/\s*\n\s*/g, '').trim()).filter(Boolean);
+    const titleJa = ja.length ? ja.shift() : '';
+    const fontes = [];
+    while (ja.length && JA_SOURCE.test(ja[0]) && ja[0].length < 80) fontes.push(ja.shift());
+    const fonte = fontes.join('　');
+    // Alguns registros trazem uma tradução inglesa colada depois do japonês: fica de fora
+    const latin = p => (p.match(/[A-Za-z]/g) || []).length > p.replace(/\s/g, '').length * 0.5;
+    const k = ja.findIndex(latin);
+    const outros = k < 0 ? 0 : ja.length - k;
+    if (k >= 0) ja = ja.slice(0, k);
+    ja = mergeJa(ja);
+    const md = (item.content_ptbr || '').replace(/\r\n/g, '\n').trim();
+    let titlePt = '', body = md;
+    const m = md.match(/^#{1,3}\s+(.+)\n?/);
+    if (m) { titlePt = m[1].trim(); body = md.slice(m[0].length); }
+    const pt = ptParas(body);
+    const rows = alignParas(ja, pt);
+    // Parágrafo japonês longo que a tradução dividiu em vários: parte nas frases
+    // que correspondem a cada parágrafo português (o parágrafo do original não muda)
+    const c = (pt.reduce((a, p) => a + lenPt(p), 0) || 1) / (ja.reduce((a, p) => a + lenJa(p), 0) || 1);
+    for (const r of rows) {
+      if (r.ja.length === 1 && r.pt.length > 1) {
+        const seg = segmentJa(ja[r.ja[0]], r.pt.map(j => lenPt(pt[j])), c);
+        if (seg) r.seg = seg;
+      }
+    }
+    return {
+      headerPt: '', headerJa: '', fonte, outros, missingJa: [],
+      topics: [{ num: 1, titleJa, titlePt: titlePt || item.title || '', ja, pt, rows }],
+    };
+  }
+
+  // Divide o texto em frases (depois de 。？！ e do 」 que fecha a frase) e as agrupa,
+  // em ordem, em m pedaços com tamanhos próximos de alvo[k] / c. → [string] ou null
+  function segmentJa(text, alvo, c) {
+    const sents = text.match(/[^。？！?!]*[。？！?!]+[」』）)]*|[^。？！?!]+$/g) || [text];
+    const m = alvo.length, n = sents.length;
+    if (n < m) return null;
+    const L = sents.map(lenJa);
+    const pre = [0]; L.forEach(x => pre.push(pre[pre.length - 1] + x));
+    const want = alvo.map(x => x / c);
+    const INF = 1e18;
+    const D = Array.from({ length: m + 1 }, () => new Float64Array(n + 1).fill(INF));
+    const B = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
+    D[0][0] = 0;
+    for (let k = 1; k <= m; k++) {
+      for (let i = k; i <= n - (m - k); i++) {
+        for (let h = k - 1; h < i; h++) {
+          if (D[k - 1][h] >= INF) continue;
+          const d = (pre[i] - pre[h] - want[k - 1]) / Math.sqrt(want[k - 1] + 20);
+          const x = D[k - 1][h] + d * d;
+          if (x < D[k][i]) { D[k][i] = x; B[k][i] = h; }
+        }
+      }
+    }
+    const cuts = [n];
+    for (let k = m, i = n; k > 0; k--) { i = B[k][i]; cuts.unshift(i); }
+    const out = [];
+    for (let k = 0; k < m; k++) out.push(sents.slice(cuts[k], cuts[k + 1]).join(''));
+    return out;
+  }
+
+  const api = { segmentJa, splitPtTopics, splitJaTopics, jaParas, ptParas, alignParas, buildChapter, buildArticle, stripMd, ptKind, jaKind };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RevisaoAlign = api;
 })(typeof window !== 'undefined' ? window : globalThis);

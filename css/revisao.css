@@ -170,6 +170,14 @@ body.side-hidden .rv-side { display: none; }
 .rv-chap.is-on { background: var(--accent-soft); }
 .rv-chap-ja { font-family: var(--font-ja); font-size: 13px; color: var(--text-muted); }
 .rv-chap-pt { display: block; font-size: 14px; }
+.rv-obra { margin-bottom: 14px; }
+.rv-side-sep {
+  margin: 14px 10px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--text-muted); border-top: 1px solid var(--border); padding-top: 10px;
+}
+.rv-side-sep:first-child { margin-top: 0; border-top: 0; padding-top: 0; }
+.rv-chap-n { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.rv-subhead { font-weight: 600; }
 .rv-chap-meta { display: block; font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
 .rv-chap.is-done .rv-chap-meta::after { content: ' ✓'; color: #4C8C4A; }
 
@@ -551,3 +559,6 @@ body.is-connect .rv-tools { visibility: hidden; }
   .rv-panel { width: 100vw; }
   .rv-topic { margin: 12px 6px; }
 }
+
+/* Parágrafo do original partido em frases: a continuação fica ligada à linha de cima */
+.rv-row-seg.is-cont .rv-cell-ja { border-top: 1px dashed var(--border); }

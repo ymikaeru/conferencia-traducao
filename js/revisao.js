@@ -1,9 +1,11 @@
 /* =============================================================
-   revisao.js — Conferência da tradução do Shinchi no Hikari
+   revisao.js — Conferência da tradução (Shinchi no Hikari, Bunmei no Sozo)
    Japonês e português lado a lado, parágrafo a parágrafo, com
    sugestões de tradução, conceitos e comentários.
 
-   As anotações ficam em revisao/sugestoes.json quando a página é
+   Cada obra tem o seu arquivo de anotações (ver OBRAS abaixo):
+   revisao/sugestoes.json (Shinchi) e revisao/sugestoes-bunmei.json.
+   As anotações ficam nesses arquivos quando a página é
    aberta pelo servidor da conferência (scripts/revisao_servidor.py,
    ou REVISAR.command). Fora dele, ficam só no navegador
    (localStorage) e podem ser exportadas num arquivo .json.
@@ -15,16 +17,52 @@
   // Na versão publicada (GitHub Pages), o index.html define REVISAO_CONFIG.github
   const CFG = window.REVISAO_CONFIG || {};
   const LS_TOKEN = 'revisao_gh_token';
-  const LS_DOC = 'revisao_shinchi_doc_v1';
-  const LS_POS = 'revisao_shinchi_pos';
   const LS_HELP = 'revisao_ajuda_vista2';
+
+  // ─── Obras ──────────────────────────────────────────────────
+  // Cada obra diz de onde vêm os capítulos e onde ficam as anotações.
+  // capitulo = id do ensinamento; topico = nº do tópico (1 nas obras de artigo único).
+  const OBRAS = {
+    shinchi: {
+      ja: '神智之光', pt: 'Shinchi no Hikari', pub: 'shinchi',
+      notas: 'revisao/sugestoes.json',
+      artigo: false,
+      load: loadShinchi,
+      build: (item, info) => A.buildChapter(item, info.sub),
+    },
+    bunmei: {
+      ja: '文明の創造', pt: 'Bunmei no Sozo', pub: 'bunmei',
+      notas: 'revisao/sugestoes-bunmei.json',
+      artigo: true,
+      load: loadBunmei,
+      // Japonês: o original da época (data/bunmei_original_ja.json); sem ele, o modernizado do site
+      build: (item, info) => {
+        const o = S.original[info.cid];
+        if (!o) return A.buildArticle(item);
+        const ja = [o.titulo, '『文明の創造』原文（御論文）', ...o.paras].join('\n\n');
+        return Object.assign(A.buildArticle(Object.assign({}, item, { content_jp_formatted: ja, content: ja })), { original: true });
+      },
+    },
+  };
+  const OBRA_ID = (() => {
+    const q = new URLSearchParams(location.search).get('obra');
+    const o = q || localStorage.getItem('revisao_obra') || 'shinchi';
+    return OBRAS[o] ? o : 'shinchi';
+  })();
+  const OBRA = OBRAS[OBRA_ID];
+  localStorage.setItem('revisao_obra', OBRA_ID);
+  const LS_DOC = `revisao_${OBRA_ID}_doc_v1`;
+  const LS_POS = `revisao_${OBRA_ID}_pos`;
+  const API = 'api/revisao?obra=' + OBRA_ID;
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 
   const S = {
-    idx: null, labels: null, idToPart: null, srcToId: null,
+    idToPart: null,
     parts: {},
-    chapters: [],          // [{ cid, vol, sub, k }] na ordem do livro
+    vols: [],              // [{ v, ja, pt }]
+    original: {},          // Bunmei: id → capítulo do original (bunmei_original_ja.json)
+    chapters: [],          // [{ cid, vol, sub: { label_ja, title_pt, topics }, k, grupo }] na ordem do livro
     cur: null,             // { cid, vol, sub, ch }
     doc: emptyDoc(),
     mode: 'local',         // 'file' (servidor local) | 'github' (repositório) | 'local' (navegador)
@@ -37,7 +75,7 @@
   };
 
   function emptyDoc() {
-    return { versao: 1, obra: 'shinchi', atualizado: null, itens: [], conferidos: {}, removidos: [] };
+    return { versao: 1, obra: OBRA_ID, atualizado: null, itens: [], conferidos: {}, removidos: [] };
   }
 
   // ─── Utilidades ─────────────────────────────────────────────
@@ -86,9 +124,10 @@
     toast._t = setTimeout(() => { t.hidden = true; }, ms);
   }
 
-  // Markdown de uma linha → HTML (negrito, itálico, rótulo de pergunta/resposta)
+  // Markdown de uma linha → HTML (negrito, itálico, rótulo de pergunta/resposta, subtítulo)
   function inlineMd(md) {
     let s = esc(md);
+    s = s.replace(/^#{2,6}\s+(.*)$/m, '<strong class="rv-subhead">$1</strong>');
     s = s.replace(/^\*{1,2}((?:Pergunta|Indagação|Questão|Resposta|Esclarecimento|Meishu[- ]?Sama|Nota)[^*:]{0,24}:)\*{1,2}\s*/, (m, lab) => {
       const isA = /^(Resposta|Esclarecimento|Meishu)/.test(lab);
       return `<span class="rv-label${isA ? ' is-a' : ''}">${lab.replace(/:$/, '')}</span>`;
@@ -99,20 +138,49 @@
 
   // ─── Dados do livro ─────────────────────────────────────────
   async function loadBook() {
-    const [idx, labels, idToPart, srcToId] = await Promise.all([
+    const [idToPart] = await Promise.all([getJSON('data/teachings/id_to_part.json'), OBRA.load()]);
+    S.idToPart = idToPart;
+  }
+
+  async function loadShinchi() {
+    const [idx, labels, srcToId] = await Promise.all([
       getJSON('data/shinchi_index.json'),
       getJSON('data/shinchi_labels.json').catch(() => ({})),
-      getJSON('data/teachings/id_to_part.json'),
       getJSON('data/teachings/source_file_to_id.json'),
     ]);
-    Object.assign(S, { idx, labels, idToPart, srcToId });
     const vols = Object.keys(idx).map(Number).sort((a, b) => a - b);
     for (const v of vols) {
+      S.vols.push({ v, ja: idx[v].cat_title_ja || '', pt: (labels[v] && labels[v].cat_title_pt) || '' });
       idx[v].sub_categories.forEach((sub, k) => {
         const cid = srcToId[sub.href.split('/').pop()];
         if (cid) S.chapters.push({ cid, vol: v, sub, k });
       });
     }
+  }
+
+  // Bunmei no Sozo: cada artigo é um ensinamento de um tópico só. Ordem e partes do original
+  // (総篇, 科学篇, 宗教篇, 天国篇); depois, os artigos do índice que são versões publicadas antes.
+  async function loadBunmei() {
+    const [idx, orig] = await Promise.all([
+      getJSON('data/bunmei_sozo_index.json'),
+      getJSON('data/bunmei_original_ja.json').catch(() => ({ capitulos: [] })),
+    ]);
+    const arts = new Map();
+    Object.values(idx.volumes).forEach(vol => vol.articles.forEach(a => arts.set(a.id, a)));
+    S.vols.push({ v: 1, ja: idx.title_ja, pt: idx.title_pt });
+    const push = (a, grupo, labelJa) => S.chapters.push({
+      cid: a.id, vol: 1, k: S.chapters.length, grupo,
+      sub: { label_ja: labelJa || a.title_ja || '', title_pt: a.title_pt || a.id, topics: [] },
+    });
+    for (const c of orig.capitulos) {
+      const a = c.id && arts.get(c.id);
+      if (!a || S.original[c.id]) continue;
+      S.original[c.id] = c;
+      push(a, c.parte || '', c.titulo);
+    }
+    const resto = [...arts.values()].filter(a => !S.original[a.id]);
+    const pubs = [...new Set(resto.map(a => a.publication || ''))];
+    for (const pub of pubs) resto.filter(a => (a.publication || '') === pub).forEach(a => push(a, 'Outras versões · ' + pub));
   }
 
   async function loadItem(cid) {
@@ -123,8 +191,11 @@
     return arr.find(x => x.id === cid);
   }
 
-  const volTitlePt = v => (S.labels[v] && S.labels[v].cat_title_pt) || '';
-  const volTitleJa = v => S.idx[v].cat_title_ja || '';
+  const volOf = v => S.vols.find(x => x.v === v) || { ja: '', pt: '' };
+  const volTitlePt = v => volOf(v).pt;
+  const volTitleJa = v => volOf(v).ja;
+  // "Vol. 3 · " nas obras de vários volumes; nada nas de um volume só
+  const volPrefix = v => S.vols.length > 1 ? `Vol. ${v} · ` : '';
   function chapInfo(cid) { return S.chapters.find(c => c.cid === cid); }
 
   // ─── Anotações: guardar e carregar ──────────────────────────
@@ -135,7 +206,7 @@
   async function detectMode() {
     const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
     if (!CFG.github || local) try {
-      const r = await fetch('api/revisao', { cache: 'no-store' });
+      const r = await fetch(API, { cache: 'no-store' });
       if (r.ok && (r.headers.get('content-type') || '').includes('json')) { S.mode = 'file'; return 'ok'; }
     } catch (e) { /* sem servidor */ }
     if (CFG.github) {
@@ -165,10 +236,10 @@
     const local = readLocal();
     if (S.mode === 'file' || S.mode === 'github') {
       if (S.mode === 'file') {
-        S.doc = normalizeDoc(await (await fetch('api/revisao', { cache: 'no-store' })).json());
+        S.doc = normalizeDoc(await (await fetch(API, { cache: 'no-store' })).json());
       } else {
         const g = S.gh.cfg;
-        const f = await S.gh.api.readFile(g.notesPath, g.notesBranch);
+        const f = await S.gh.api.readFile(OBRA.notas, g.notesBranch);
         S.doc = f ? normalizeDoc(JSON.parse(f.text)) : emptyDoc();
         S.gh.notesSha = f ? f.sha : null;
       }
@@ -182,7 +253,7 @@
     }
     if (local && local.doc) S.doc = normalizeDoc(local.doc);
     else {
-      try { S.doc = normalizeDoc(await getJSON('revisao/sugestoes.json')); } catch (e) { S.doc = emptyDoc(); }
+      try { S.doc = normalizeDoc(await getJSON(OBRA.notas)); } catch (e) { S.doc = emptyDoc(); }
     }
     setSaveState('local');
   }
@@ -240,7 +311,7 @@
     S.saving = true;
     try {
       if (S.mode === 'file') {
-        const r = await fetch('api/revisao', {
+        const r = await fetch(API, {
           method: 'PUT', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(S.doc),
         });
@@ -271,15 +342,15 @@
   async function ghSave() {
     const g = S.gh.cfg;
     if (!S.gh.branchOk) { await S.gh.api.ensureBranch(g.notesBranch, g.dataRef); S.gh.branchOk = true; }
-    const msg = () => `conferência: ${S.doc.itens.length} anotações`;
+    const msg = () => `conferência (${OBRA.pt}): ${S.doc.itens.length} anotações`;
     try {
-      S.gh.notesSha = await S.gh.api.writeFile(g.notesPath, g.notesBranch, JSON.stringify(S.doc, null, 1) + '\n', S.gh.notesSha, msg());
+      S.gh.notesSha = await S.gh.api.writeFile(OBRA.notas, g.notesBranch, JSON.stringify(S.doc, null, 1) + '\n', S.gh.notesSha, msg());
     } catch (e) {
       if (!e.conflict) throw e;
       // Outro aparelho gravou antes: junta as duas versões e grava de novo
-      const f = await S.gh.api.readFile(g.notesPath, g.notesBranch);
+      const f = await S.gh.api.readFile(OBRA.notas, g.notesBranch);
       if (f) { S.doc = mergeDocs(normalizeDoc(JSON.parse(f.text)), S.doc); S.gh.notesSha = f.sha; }
-      S.gh.notesSha = await S.gh.api.writeFile(g.notesPath, g.notesBranch, JSON.stringify(S.doc, null, 1) + '\n', S.gh.notesSha, msg());
+      S.gh.notesSha = await S.gh.api.writeFile(OBRA.notas, g.notesBranch, JSON.stringify(S.doc, null, 1) + '\n', S.gh.notesSha, msg());
       if (S.cur && S.cur.ch) { decorateAll(); renderSide(); renderPanel(); updateCounts(); }
     }
   }
@@ -299,7 +370,7 @@
       ? 'Aberta sem o servidor da conferência: as anotações ficam só neste navegador. Use Exportar para levá-las a outro lugar.'
       : state === 'error' ? `Não gravou${S.lastErr ? ': ' + S.lastErr : ''}. As anotações estão guardadas neste aparelho e serão enviadas na próxima gravação.`
         : S.mode === 'github' ? `Anotações gravadas no repositório ${S.gh.cfg.owner}/${S.gh.cfg.repo}, branch ${S.gh.cfg.notesBranch}`
-          : 'Anotações gravadas em revisao/sugestoes.json';
+          : 'Anotações gravadas em ' + OBRA.notas;
   }
 
   // ─── Conectar ao GitHub (versão publicada) ──────────────────
@@ -309,7 +380,7 @@
     $('#rvContent').innerHTML = `
       <section class="rv-connect">
         <h1>Conectar ao GitHub</h1>
-        <p>Os textos do Shinchi no Hikari ficam no repositório privado <b>${esc(g.owner)}/${esc(g.repo)}</b>.
+        <p>Os textos do ${esc(OBRA.pt)} ficam no repositório privado <b>${esc(g.owner)}/${esc(g.repo)}</b>.
           Para abri-los aqui e gravar suas anotações lá, cole um token do GitHub. Ele fica guardado só neste aparelho.</p>
         ${bad ? '<p class="rv-connect-err">O token guardado não abre o repositório (venceu ou foi revogado). Gere outro e cole abaixo.</p>' : ''}
         <ol>
@@ -362,8 +433,11 @@
   // ─── Navegação ──────────────────────────────────────────────
   function buildVolSelect() {
     const sel = $('#rvVol');
-    sel.innerHTML = Object.keys(S.idx).map(Number).sort((a, b) => a - b).map(v =>
+    sel.innerHTML = S.vols.map(({ v }) =>
       `<option value="${v}">${v} · ${esc(volTitleJa(v))} — ${esc(volTitlePt(v))}</option>`).join('');
+    // Obra de um volume só: o seletor de volume não ajuda
+    sel.hidden = $('label[for="rvVol"]').hidden = S.vols.length < 2;
+    $('#rvFScope option[value="vol"]').hidden = S.vols.length < 2;
     sel.addEventListener('change', () => {
       const first = S.chapters.find(c => c.vol === Number(sel.value));
       if (first) openChapter(first.cid);
@@ -375,20 +449,25 @@
     const v = S.cur.vol;
     $('#rvVol').value = String(v);
     const chs = S.chapters.filter(c => c.vol === v);
+    let grupo = null;
     const html = chs.map(c => {
+      // Obra de artigos: separa pela publicação de origem
+      let sep = '';
+      if (c.grupo != null && c.grupo !== grupo) { grupo = c.grupo; sep = `<div class="rv-side-sep">${esc(grupo)}</div>`; }
       const n = c.sub.topics.length;
       const notes = S.doc.itens.filter(it => it.capitulo === c.cid).reduce((k, it) => k + openQuestions(it).n, 0);
       const on = c.cid === S.cur.cid;
       let chips = '';
-      if (on && S.cur.ch) {
+      if (on && S.cur.ch && !OBRA.artigo) {
         const withNotes = new Set(S.doc.itens.filter(it => it.capitulo === c.cid).map(it => it.topico));
         chips = `<div class="rv-topics">${S.cur.ch.topics.map(t =>
           `<button class="rv-topic-chip${withNotes.has(t.num) ? ' has-notes' : ''}" data-go="t-${pad3(t.num)}" title="${esc(t.titlePt)}">${pad3(t.num)}</button>`).join('')}</div>`;
       }
-      return `<button class="rv-chap${on ? ' is-on' : ''}" data-cid="${c.cid}">
+      const meta = [OBRA.artigo ? '' : `${n} tópicos`, notes ? `? ${notes} pergunta${notes > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+      return `${sep}<button class="rv-chap${on ? ' is-on' : ''}" data-cid="${c.cid}">
           <span class="rv-chap-ja">${esc(c.sub.label_ja || '')}</span>
-          <span class="rv-chap-pt">${esc(c.sub.title_pt || c.cid)}</span>
-          <span class="rv-chap-meta">${n} tópicos${notes ? ` · ? ${notes} pergunta${notes > 1 ? 's' : ''}` : ''}</span>
+          <span class="rv-chap-pt">${OBRA.artigo ? `<span class="rv-chap-n">${c.k + 1}.</span> ` : ''}${esc(c.sub.title_pt || c.cid)}</span>
+          ${meta ? `<span class="rv-chap-meta">${meta}</span>` : ''}
         </button>${chips}`;
     }).join('');
     $('#rvChapters').innerHTML = html;
@@ -406,11 +485,15 @@
       $('#rvContent').innerHTML = `<p class="rv-empty">Não consegui carregar o capítulo (${esc(e.message)}).</p>`; return;
     }
     if (S.cur.cid !== cid) return; // trocou de capítulo enquanto carregava
-    S.cur.ch = A.buildChapter(item, info.sub);
+    if (!item) { $('#rvContent').innerHTML = `<p class="rv-empty">Capítulo sem texto: ${esc(cid)}</p>`; return; }
+    S.cur.ch = OBRA.build(item, info);
+    // Título japonês que o índice não tem: o do próprio texto
+    if (OBRA.artigo && !info.sub.label_ja) info.sub.label_ja = S.cur.ch.topics[0].titleJa;
     renderChapter();
     renderSide();
     renderPanel();
     const url = new URL(location.href);
+    url.searchParams.set('obra', OBRA_ID);
     url.searchParams.set('cap', cid);
     url.hash = hash || '';
     history.replaceState(null, '', url);
@@ -422,7 +505,9 @@
   function renderWhere() {
     const c = S.cur;
     const i = S.chapters.findIndex(x => x.cid === c.cid);
-    $('#rvWhere').innerHTML = `Vol. ${c.vol} · ${esc(volTitlePt(c.vol))} · <b>${esc(c.sub.title_pt || '')}</b>`;
+    $('#rvWhere').innerHTML = OBRA.artigo
+      ? `${esc(OBRA.pt)} · ${i + 1}/${S.chapters.length} · <b>${esc(c.sub.title_pt || '')}</b>`
+      : `Vol. ${c.vol} · ${esc(volTitlePt(c.vol))} · <b>${esc(c.sub.title_pt || '')}</b>`;
     $('#rvPrev').disabled = i <= 0;
     $('#rvNext').disabled = i >= S.chapters.length - 1;
     document.title = `${c.sub.title_pt || c.cid} — Conferência`;
@@ -446,12 +531,20 @@
   // ─── Capítulo ───────────────────────────────────────────────
   function renderChapter() {
     const { ch, sub, vol, cid } = S.cur;
+    const info = chapInfo(cid);
+    const meta = OBRA.artigo
+      ? [`${OBRA.pt} · artigo ${info.k + 1} de ${S.chapters.length}`, ch.fonte ? `<span lang="ja">${esc(ch.fonte)}</span>` : '',
+        OBRA_ID === 'bunmei' && !ch.original ? 'japonês modernizado do site (sem o original)' : '']
+      : [`Volume ${vol} · ${esc(volTitlePt(vol))} · ${ch.topics.length} tópicos`];
+    if (S.mode !== 'github') meta.push(`<a href="reader.html?pub=${OBRA.pub}&id=${encodeURIComponent(cid)}" target="_blank" rel="noopener">abrir no leitor</a>`);
     let html = `<header class="rv-chapter-head">
         <div class="ja">${esc(volTitleJa(vol))}　${esc(sub.label_ja || '')}</div>
         <h1>${esc(sub.title_pt || '')}</h1>
-        <div class="meta">Volume ${vol} · ${esc(volTitlePt(vol))} · ${ch.topics.length} tópicos${S.mode === 'github' ? '' : ` ·
-          <a href="reader.html?pub=shinchi&id=${encodeURIComponent(cid)}" target="_blank" rel="noopener">abrir no leitor</a>`}</div>
+        <div class="meta">${meta.filter(Boolean).join(' · ')}</div>
       </header>`;
+    if (ch.outros) {
+      html += `<p class="rv-empty">O registro japonês traz também ${ch.outros} parágrafo${ch.outros > 1 ? 's' : ''} em inglês depois do texto; ficaram de fora da comparação.</p>`;
+    }
     if (ch.missingJa.length) {
       html += `<p class="rv-empty">Tópicos sem o japonês correspondente: ${ch.missingJa.map(pad3).join(', ')}</p>`;
     }
@@ -460,7 +553,7 @@
       const date = (sub.topics[k] && sub.topics[k].date) || '';
       html += `<section class="rv-topic" id="${tid}" data-t="${t.num}">
         <div class="rv-topic-head" data-t="${t.num}">
-          <div class="rv-topic-num">${pad3(t.num)}</div>
+          <div class="rv-topic-num">${OBRA.artigo ? '' : pad3(t.num)}</div>
           <div class="rv-cell rv-cell-ja"><p class="rv-text" lang="ja" data-side="ja" data-p="-1" data-t="${t.num}">${esc(t.titleJa)}</p></div>
           <div class="rv-cell rv-cell-pt"><p class="rv-text" data-side="pt" data-p="-1" data-t="${t.num}">${inlineMd(t.titlePt)}</p></div>
           <div class="rv-row-notes" hidden></div>
@@ -480,6 +573,7 @@
   }
 
   function rowHtml(t, r, ri) {
+    if (r.seg) return r.seg.map((g, k) => segRowHtml(t, r, ri, k)).join('');
     const nj = r.ja.length, np = r.pt.length;
     const isQ = r.pt.some(j => A.ptKind(t.pt[j]) === 'q') || (ri === 0 && r.ja.some(i => i === 0 && A.jaKind(t.ja[0]) === 'q'));
     const isNote = r.ja.some(i => A.jaKind(t.ja[i]) === 'note') || r.pt.some(j => A.ptKind(t.pt[j]) === 'note');
@@ -491,6 +585,19 @@
         <div class="rv-gutter"><button class="rv-add" data-add="${ri}" title="Perguntar sobre este parágrafo" aria-label="Perguntar sobre este parágrafo">?</button></div>
         <div class="rv-cell rv-cell-ja${nj ? '' : ' is-empty'}">${ja}</div>
         <div class="rv-cell rv-cell-pt${np ? '' : ' is-empty'}">${pt}</div>
+        <div class="rv-row-notes" hidden></div>
+      </div>`;
+  }
+
+  // Um parágrafo japonês longo, partido nas frases de cada parágrafo português:
+  // cada pedaço é uma linha, todos com o mesmo data-p (o parágrafo do original)
+  function segRowHtml(t, r, ri, k) {
+    const i = r.ja[0], j = r.pt[k];
+    const id = `t-${pad3(t.num)}-r${ri}${k ? '-' + k : ''}`;
+    return `<div class="rv-row rv-row-seg${k ? ' is-cont' : ''}" id="${id}" data-t="${t.num}" data-r="${ri}">
+        <div class="rv-gutter"><button class="rv-add" data-add="${ri}" title="Perguntar sobre este parágrafo" aria-label="Perguntar sobre este parágrafo">?</button></div>
+        <div class="rv-cell rv-cell-ja"><p class="rv-text" lang="ja" data-side="ja" data-p="${i}" data-seg="${k}" data-t="${t.num}">${esc(r.seg[k])}</p></div>
+        <div class="rv-cell rv-cell-pt"><p class="rv-text" data-side="pt" data-p="${j}" data-t="${t.num}">${inlineMd(t.pt[j])}</p></div>
         <div class="rv-row-notes" hidden></div>
       </div>`;
   }
@@ -552,8 +659,8 @@
     for (const it of its) {
       if (!it.trecho) continue;
       const at = locate(text, it);
-      S.found.set(it.id, !!at);
-      if (!at) continue;
+      if (!at) { if (!S.found.get(it.id)) S.found.set(it.id, false); continue; }
+      S.found.set(it.id, true);
       wrapRange(el, at[0], at[1], () => {
         const m = document.createElement('mark');
         m.className = `rv-mk rv-mk-${kind(it)}${it.status !== 'pendente' ? ' is-closed' : ''}`;
@@ -565,8 +672,8 @@
     // A mesma anotação marcada também no outro lado (campo par: lado, paragrafo, trecho, antes, depois)
     for (const it of parsAt(S.cur.cid, t, side, p)) {
       const at = locate(text, it.par);
-      S.found.set(it.id + '#par', !!at);
-      if (!at) continue;
+      if (!at) { if (!S.found.get(it.id + '#par')) S.found.set(it.id + '#par', false); continue; }
+      S.found.set(it.id + '#par', true);
       wrapRange(el, at[0], at[1], () => {
         const m = document.createElement('mark');
         m.className = `rv-mk rv-mk-${kind(it)} is-par${it.status !== 'pendente' ? ' is-closed' : ''}`;
@@ -586,6 +693,7 @@
 
   function decorateAll() {
     if (!S.cur || !S.cur.ch) return;
+    S.found.clear();
     $$('#rvContent .rv-text').forEach(el => decorate(el));
     renderRowNotes();
     updateTopicCounts();
@@ -727,8 +835,9 @@
 
   function whereOf(a) {
     const info = chapInfo(a.capitulo);
-    if (a.fio) return `Vol. ${a.volume} · ${info ? info.sub.label_ja || '' : a.capitulo} · sobre o capítulo inteiro`;
-    return `Vol. ${a.volume} · ${info ? info.sub.label_ja || '' : a.capitulo} · tópico ${pad3(a.topico)} · ${a.paragrafo < 0 ? 'título' : '§' + (a.paragrafo + 1)} · ${a.lado === 'ja' ? 'japonês' : 'português'}`;
+    const head = `${volPrefix(a.volume)}${info ? info.sub.label_ja || info.sub.title_pt : a.capitulo}`;
+    if (a.fio) return `${head} · sobre o ${OBRA.artigo ? 'artigo' : 'capítulo'} inteiro`;
+    return `${head}${OBRA.artigo ? '' : ` · tópico ${pad3(a.topico)}`} · ${a.paragrafo < 0 ? 'título' : '§' + (a.paragrafo + 1)} · ${a.lado === 'ja' ? 'japonês' : 'português'}`;
   }
 
   // ─── Perguntas ──────────────────────────────────────────────
@@ -1044,13 +1153,13 @@
     its.sort((a, b) => chapOrder(a.capitulo) - chapOrder(b.capitulo) || a.topico - b.topico ||
       (a.lado === b.lado ? 0 : a.lado === 'ja' ? -1 : 1) || a.paragrafo - b.paragrafo);
     if (!its.length) {
-      list.innerHTML = `<p class="rv-empty">${show === 'perg' ? 'Nenhuma pergunta' : 'Nenhuma nota'} ${scope === 'cap' ? 'neste capítulo' : scope === 'vol' ? 'neste volume' : 'no livro'}.<br><br>
+      list.innerHTML = `<p class="rv-empty">${show === 'perg' ? 'Nenhuma pergunta' : 'Nenhuma nota'} ${scope === 'cap' ? (OBRA.artigo ? 'neste artigo' : 'neste capítulo') : scope === 'vol' ? 'neste volume' : 'no livro'}.<br><br>
         Para perguntar sobre um trecho, selecione-o no texto e toque em <b>Perguntar</b>.</p>`;
       return;
     }
     list.innerHTML = its.map(it => {
       const info = chapInfo(it.capitulo);
-      const where = `${scope !== 'cap' ? `Vol. ${it.volume} · ${esc(info ? info.sub.label_ja || '' : it.capitulo)} · ` : ''}${pad3(it.topico)} · ${it.paragrafo < 0 ? 'título' : '§' + (it.paragrafo + 1)}${it.lado === 'ja' ? ' · JA' : ''}`;
+      const where = `${scope !== 'cap' ? `${volPrefix(it.volume)}${esc(info ? info.sub.label_ja || info.sub.title_pt : it.capitulo)} · ` : ''}${OBRA.artigo ? '' : pad3(it.topico) + ' · '}${it.paragrafo < 0 ? 'título' : '§' + (it.paragrafo + 1)}${it.lado === 'ja' ? ' · JA' : ''}`;
       const st = { aplicada: 'aplicada', recusada: 'recusada' }[it.status] || '';
       let body = '';
       const tclass = it.lado === 'ja' ? ' ja' : '';
@@ -1088,7 +1197,7 @@
     return cs.map(c => `<div class="rv-concept" data-open="${c.id}">
         <h3><span class="ja">${esc(c.termo || '—')}</span>${c.leitura ? `<span class="rd">${esc(c.leitura)}</span>` : ''}</h3>
         ${c.explicacao ? `<p>${esc(c.explicacao)}</p>` : ''}
-        <div class="where">Vol. ${c.volume} · ${pad3(c.topico)}${c.trecho && c.lado === 'pt' ? ` · na tradução: «${esc(c.trecho)}»` : c.par && c.par.lado === 'pt' ? ` · na tradução: «${esc(c.par.trecho)}»` : ''}${c.proposta ? ` → ${esc(c.proposta)}` : ''}</div>
+        <div class="where">${OBRA.artigo ? esc((chapInfo(c.capitulo) || { sub: {} }).sub.title_pt || c.capitulo) : `Vol. ${c.volume} · ${pad3(c.topico)}`}${c.trecho && c.lado === 'pt' ? ` · na tradução: «${esc(c.trecho)}»` : c.par && c.par.lado === 'pt' ? ` · na tradução: «${esc(c.par.trecho)}»` : ''}${c.proposta ? ` → ${esc(c.proposta)}` : ''}</div>
       </div>`).join('');
   }
 
@@ -1119,7 +1228,7 @@
     const blob = new Blob([JSON.stringify(S.doc, null, 1)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `revisao-shinchi-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `revisao-${OBRA_ID}-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -1294,6 +1403,20 @@
   async function init() {
     if (localStorage.getItem('revisao_swap') === '1') document.body.classList.add('swapped');
     if (localStorage.getItem('revisao_side') === '0') document.body.classList.add('side-hidden');
+    $('.rv-brand-ja').textContent = OBRA.ja;
+    $('.rv-brand-pt').textContent = 'Conferência · ' + OBRA.pt;
+    $('#rvColHead').classList.toggle('is-artigo', OBRA.artigo);
+    if (OBRA.artigo) $('#rvFScope option[value="cap"]').textContent = 'Este artigo';
+    const obraSel = $('#rvObra');
+    obraSel.innerHTML = Object.entries(OBRAS).map(([id, o]) => `<option value="${id}">${esc(o.pt)} · ${esc(o.ja)}</option>`).join('');
+    obraSel.value = OBRA_ID;
+    obraSel.addEventListener('change', async () => {
+      if (S.saveTimer) { clearTimeout(S.saveTimer); await saveNow(); }
+      const url = new URL(location.href);
+      url.search = '?obra=' + obraSel.value;
+      url.hash = '';
+      location.href = url.toString();
+    });
     bind();
     try {
       const st = await detectMode();
