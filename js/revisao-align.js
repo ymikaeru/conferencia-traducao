@@ -141,6 +141,8 @@
     [1, 5, 8.5], [1, 6, 10.5],
     [1, 0, 6.0], [0, 1, 6.0],
   ];
+  // Artigos (Bunmei): parágrafos japoneses longos que a tradução divide em muitos
+  const BEADS_ART = BEADS.concat([[1, 7, 12.5], [1, 8, 14.5], [1, 9, 16.5], [1, 10, 18.5], [2, 3, 5.0], [3, 2, 5.0]]);
 
   function lenJa(p) { return p.replace(/\s/g, '').length; }
   function lenPt(p) { return stripMd(p).length; }
@@ -148,7 +150,9 @@
   /**
    * ja: [string], pt: [string] → [{ ja:[índices], pt:[índices] }]
    */
-  function alignParas(ja, pt) {
+  // art: regras dos artigos (mais combinações; subtítulo português "## …"; parágrafo sem par custa mais)
+  function alignParas(ja, pt, art) {
+    const beads = art ? BEADS_ART : BEADS;
     const I = ja.length, J = pt.length;
     if (!I || !J) {
       const rows = [];
@@ -158,7 +162,7 @@
     }
     if (I === J && I === 1) return [{ ja: [0], pt: [0] }];
     const lj = ja.map(lenJa), lp = pt.map(lenPt);
-    const kj = ja.map(jaKind), kp = pt.map(ptKind);
+    const kj = ja.map(jaKind), kp = pt.map(p => art && /^#{2,3}\s/.test(p) ? 'h' : ptKind(p));
     const LJ = lj.reduce((a, b) => a + b, 0) || 1;
     const LP = lp.reduce((a, b) => a + b, 0) || 1;
     const c = LP / LJ;
@@ -175,6 +179,10 @@
       // Cabeçalho japonês não se junta a parágrafo de texto
       const hJ = kj.slice(i0, i0 + n).filter(k => k === 'h').length;
       if (hJ && (n > 1 || lp[j0] > 60 || m > 1)) return 6 + hJ;
+      // Subtítulo português: só com cabeçalho japonês (1:1); com texto, só no começo de um grupo
+      const hP = kp.slice(j0, j0 + m).filter(k => k === 'h').length;
+      if (hP && n === 1 && m === 1) return hJ ? -1 : 8;
+      if (hP && kp.slice(j0 + 1, j0 + m).includes('h')) return 6 + hP;
       // Diferença de tamanho (Huber: a tradução às vezes resume ou amplia muito)
       const d = Math.abs(b - c * a) / Math.sqrt(c * a + b + 40);
       let x = d <= 2 ? d * d / 2.5 : 1.6 + (d - 2) * 1.2;
@@ -195,13 +203,13 @@
     for (let i = 0; i <= I; i++) {
       for (let j = 0; j <= J; j++) {
         if (i === 0 && j === 0) continue;
-        for (let k = 0; k < BEADS.length; k++) {
-          const [n, m, pen] = BEADS[k];
+        for (let k = 0; k < beads.length; k++) {
+          const [n, m, pen] = beads[k];
           if (i < n || j < m) continue;
           const prev = D[i - n][j - m];
           if (prev >= INF) continue;
           let x = cost(i - n, n, j - m, m);
-          if (x === null) x = (n === 0 && (kp[j - 1] === 'q' || kp[j - 1] === 'a')) ? 4 : (m === 0 && kj[i - 1] === 'h') ? -4 : 0;
+          if (x === null) x = (n === 0 && (kp[j - 1] === 'q' || kp[j - 1] === 'a')) ? 4 : (m === 0 && kj[i - 1] === 'h') ? -4 : (n === 0 && kp[j - 1] === 'h') ? -4 : art ? 3 : 0;
           const tot = prev + pen + x;
           if (tot < D[i][j]) { D[i][j] = tot; B[i][j] = k; }
         }
@@ -210,7 +218,7 @@
     const rows = [];
     let i = I, j = J;
     while (i > 0 || j > 0) {
-      const [n, m] = BEADS[B[i][j]];
+      const [n, m] = beads[B[i][j]];
       const r = { ja: [], pt: [] };
       for (let k = i - n; k < i; k++) r.ja.push(k);
       for (let k = j - m; k < j; k++) r.pt.push(k);
@@ -274,14 +282,17 @@
     const m = md.match(/^#{1,3}\s+(.+)\n?/);
     if (m) { titlePt = m[1].trim(); body = md.slice(m[0].length); }
     const pt = ptParas(body);
-    const rows = alignParas(ja, pt);
+    const rows = alignParas(ja, pt, true);
     // Parágrafo japonês longo que a tradução dividiu em vários: parte nas frases
     // que correspondem a cada parágrafo português (o parágrafo do original não muda)
     const c = (pt.reduce((a, p) => a + lenPt(p), 0) || 1) / (ja.reduce((a, p) => a + lenJa(p), 0) || 1);
     for (const r of rows) {
       if (r.ja.length === 1 && r.pt.length > 1) {
-        const seg = segmentJa(ja[r.ja[0]], r.pt.map(j => lenPt(pt[j])), c);
-        if (seg) r.seg = seg;
+        // Subtítulo português ("## …") não leva frase japonesa: fica com a célula vazia
+        const txt = r.pt.filter(j => !/^#{2,3}\s/.test(pt[j]));
+        if (txt.length < 2) continue;
+        const seg = segmentJa(ja[r.ja[0]], txt.map(j => lenPt(pt[j])), c);
+        if (seg) { let k = 0; r.seg = r.pt.map(j => /^#{2,3}\s/.test(pt[j]) ? '' : seg[k++]); }
       }
     }
     return {

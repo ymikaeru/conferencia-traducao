@@ -35,12 +35,16 @@
       notas: 'revisao/sugestoes-bunmei.json',
       artigo: true,
       load: loadBunmei,
-      // Japonês: o original da época (data/bunmei_original_ja.json); sem ele, o modernizado do site
+      // Japonês: o original da época (data/bunmei_original_ja.json); sem ele, o modernizado do site.
+      // Português: o livro O Nascimento da Nova Civilização (data/bunmei_pt_cmu.json); sem ele, a tradução do site.
       build: (item, info) => {
         const o = S.original[info.cid];
         if (!o) return A.buildArticle(item);
         const ja = [o.titulo, '『文明の創造』原文（御論文）', ...o.paras].join('\n\n');
-        return Object.assign(A.buildArticle(Object.assign({}, item, { content_jp_formatted: ja, content: ja })), { original: true });
+        const p = S.ptLivro[info.cid];
+        const pt = p ? { content_ptbr: ['## ' + p.titulo, ...p.paras].join('\n\n') } : {};
+        return Object.assign(A.buildArticle(Object.assign({}, item, { content_jp_formatted: ja, content: ja }, pt)),
+          { original: true, ptLivro: p ? `${S.ptFonte}, p. ${p.paginas[0]}${p.paginas[1] !== p.paginas[0] ? '–' + p.paginas[1] : ''}` : '' });
       },
     },
   };
@@ -62,6 +66,8 @@
     parts: {},
     vols: [],              // [{ v, ja, pt }]
     original: {},          // Bunmei: id → capítulo do original (bunmei_original_ja.json)
+    ptLivro: {},           // Bunmei: id → capítulo do livro em português (bunmei_pt_cmu.json)
+    ptFonte: '',
     chapters: [],          // [{ cid, vol, sub: { label_ja, title_pt, topics }, k, grupo }] na ordem do livro
     cur: null,             // { cid, vol, sub, ch }
     doc: emptyDoc(),
@@ -161,16 +167,19 @@
   // Bunmei no Sozo: cada artigo é um ensinamento de um tópico só. Ordem e partes do original
   // (総篇, 科学篇, 宗教篇, 天国篇); depois, os artigos do índice que são versões publicadas antes.
   async function loadBunmei() {
-    const [idx, orig] = await Promise.all([
+    const [idx, orig, livro] = await Promise.all([
       getJSON('data/bunmei_sozo_index.json'),
       getJSON('data/bunmei_original_ja.json').catch(() => ({ capitulos: [] })),
+      getJSON('data/bunmei_pt_cmu.json').catch(() => ({ capitulos: {} })),
     ]);
+    S.ptLivro = livro.capitulos || {};
+    S.ptFonte = livro.fonte || '';
     const arts = new Map();
     Object.values(idx.volumes).forEach(vol => vol.articles.forEach(a => arts.set(a.id, a)));
     S.vols.push({ v: 1, ja: idx.title_ja, pt: idx.title_pt });
     const push = (a, grupo, labelJa) => S.chapters.push({
       cid: a.id, vol: 1, k: S.chapters.length, grupo,
-      sub: { label_ja: labelJa || a.title_ja || '', title_pt: a.title_pt || a.id, topics: [] },
+      sub: { label_ja: labelJa || a.title_ja || '', title_pt: (S.ptLivro[a.id] && S.ptLivro[a.id].titulo) || a.title_pt || a.id, topics: [] },
     });
     for (const c of orig.capitulos) {
       const a = c.id && arts.get(c.id);
@@ -534,7 +543,8 @@
     const info = chapInfo(cid);
     const meta = OBRA.artigo
       ? [`${OBRA.pt} · artigo ${info.k + 1} de ${S.chapters.length}`, ch.fonte ? `<span lang="ja">${esc(ch.fonte)}</span>` : '',
-        OBRA_ID === 'bunmei' && !ch.original ? 'japonês modernizado do site (sem o original)' : '']
+        OBRA_ID === 'bunmei' && !ch.original ? 'japonês modernizado do site (sem o original)' : '',
+        OBRA_ID === 'bunmei' ? (ch.ptLivro ? 'português: ' + esc(ch.ptLivro) : 'português: tradução do site') : '']
       : [`Volume ${vol} · ${esc(volTitlePt(vol))} · ${ch.topics.length} tópicos`];
     if (S.mode !== 'github') meta.push(`<a href="reader.html?pub=${OBRA.pub}&id=${encodeURIComponent(cid)}" target="_blank" rel="noopener">abrir no leitor</a>`);
     let html = `<header class="rv-chapter-head">
