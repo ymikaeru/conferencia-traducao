@@ -621,6 +621,9 @@ body.is-connect .rv-tools { visibility: hidden; }
 .rv-mcard-type { font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--text-muted); margin-bottom: 3px; display: flex; gap: 6px; flex-wrap: wrap; }
 .rv-mcard-q { color: var(--q-line, var(--accent)); text-transform: none; letter-spacing: 0; }
 .rv-mcard-q.is-ok, .rv-mcard-st { color: var(--text-muted); text-transform: none; letter-spacing: 0; }
+.rv-peso { flex: none; font-size: 10.5px; line-height: 1.5; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-muted); text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.rv-peso.p-sentido { color: #B3261E; border-color: rgba(179, 38, 30, .45); }
+:is([data-theme="dark"], [data-theme="quiet"], [data-theme="focus"]) .rv-peso.p-sentido { color: #F2A29C; border-color: rgba(242, 162, 156, .45); }
 .rv-mcard-prop { font-family: var(--font-serif); font-size: 14px; margin-bottom: 3px !important; }
 .rv-mcard-prop::before { content: '→ '; color: var(--text-muted); }
 .rv-mcard-term { margin-bottom: 2px !important; }

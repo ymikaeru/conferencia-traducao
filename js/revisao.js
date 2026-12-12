@@ -780,7 +780,7 @@
     const st = oq.total ? `<span class="rv-mcard-q${oq.n ? '' : ' is-ok'}">${oq.n ? '? aguardando resposta' : '✓ respondida'}</span>`
       : it.status !== 'pendente' ? `<span class="rv-mcard-st">${esc(it.status)}</span>` : '';
     return `<div class="rv-mcard t-${kind(it)}${it.status !== 'pendente' ? ' is-closed' : ''}" data-id="${esc(it.id)}" tabindex="0">
-        <div class="rv-mcard-type">${tipoNome(it)}${st}</div>${body}</div>`;
+        <div class="rv-mcard-type">${tipoNome(it)}${pesoTag(it)}${st}</div>${body}</div>`;
   }
 
   function hotItem(id, on) {
@@ -826,6 +826,14 @@
 
   function tipoNome(it) {
     return it.pergunta ? 'Sua pergunta' : it.tipo === 'sugestao' ? 'Sugestão de tradução' : 'Nota do tradutor';
+  }
+
+  // Peso da sugestão: o português diz outra coisa / falta ou sobra algo / só redação
+  const PESOS = { sentido: 'Erro de sentido', perda: 'Perda', polimento: 'Polimento' };
+  function pesoNome(it) { return (it.tipo === 'sugestao' && PESOS[it.peso]) || ''; }
+  function pesoTag(it) {
+    const n = pesoNome(it);
+    return n ? `<span class="rv-peso p-${it.peso}">${n.toLowerCase()}</span>` : '';
   }
 
   // Primeira linha como texto curto; o resto vai para "Ler mais"
@@ -1079,7 +1087,8 @@
     tag.className = 'rv-view-type t-' + kind(it);
     const oq = openQuestions(it);
     const extra = oq.total ? (oq.n ? 'aguardando resposta' : 'respondida') : it.status !== 'pendente' ? it.status : '';
-    tag.innerHTML = `${tipoNome(it)}${extra ? ` <span class="st">· ${esc(extra)}</span>` : ''}`;
+    const peso = pesoNome(it).toLowerCase();
+    tag.innerHTML = `${tipoNome(it)}${peso ? ` <span class="st">· ${peso}</span>` : ''}${extra ? ` <span class="st">· ${esc(extra)}</span>` : ''}`;
     setChips(CHIPS_NOTA);
     let h = '';
     if (it.par && it.par.trecho) {
@@ -1252,14 +1261,17 @@
     const list = $('#rvPanelList');
     if (tab === 'conceitos') { list.innerHTML = conceptsHtml(); return; }
 
-    const scope = $('#rvFScope').value, show = $('#rvFShow').value;
-    let its = S.doc.itens.filter(it =>
-      (scope === 'all' || (scope === 'vol' ? it.volume === S.cur.vol : it.capitulo === S.cur.cid)) &&
-      (!show || (show === 'perg' && openQuestions(it).total > 0)));
+    const scope = $('#rvFScope').value;
+    const inScope = S.doc.itens.filter(it =>
+      scope === 'all' || (scope === 'vol' ? it.volume === S.cur.vol : it.capitulo === S.cur.cid));
+    syncPesoOptions(inScope);
+    const show = $('#rvFShow').value;
+    let its = inScope.filter(it => !show ||
+      (show === 'perg' ? openQuestions(it).total > 0 : it.tipo === 'sugestao' && it.peso === show.slice(2)));
     its.sort((a, b) => chapOrder(a.capitulo) - chapOrder(b.capitulo) || a.topico - b.topico ||
       (a.lado === b.lado ? 0 : a.lado === 'ja' ? -1 : 1) || a.paragrafo - b.paragrafo);
     if (!its.length) {
-      list.innerHTML = `<p class="rv-empty">${show === 'perg' ? 'Nenhuma pergunta' : 'Nenhuma nota'} ${scope === 'cap' ? (OBRA.artigo ? 'neste artigo' : 'neste capítulo') : scope === 'vol' ? 'neste volume' : 'no livro'}.<br><br>
+      list.innerHTML = `<p class="rv-empty">${show === 'perg' ? 'Nenhuma pergunta' : show ? 'Nenhuma sugestão desse peso' : 'Nenhuma nota'} ${scope === 'cap' ? (OBRA.artigo ? 'neste artigo' : 'neste capítulo') : scope === 'vol' ? 'neste volume' : 'no livro'}.<br><br>
         Para perguntar sobre um trecho, selecione-o no texto e toque em <b>Perguntar</b>.</p>`;
       return;
     }
@@ -1281,11 +1293,23 @@
         : here && it.par && S.found.get(it.id + '#par') === false
           ? `<div class="rv-item-warn">Trecho não encontrado no ${it.par.lado === 'ja' ? 'japonês' : 'português'}: o texto mudou?</div>` : '';
       return `<button class="rv-item" data-open="${it.id}">
-          <div class="rv-item-top"><span class="rv-dot t-${kind(it)}"></span>${where}${qBadge(it)}<span class="rv-item-status s-${it.status}">${st}</span></div>
+          <div class="rv-item-top"><span class="rv-dot t-${kind(it)}"></span>${where}${pesoTag(it)}${qBadge(it)}<span class="rv-item-status s-${it.status}">${st}</span></div>
           <div class="rv-item-body">${body}</div>
           ${note ? `<div class="rv-item-note">${esc(note)}</div>` : ''}${lost}
         </button>`;
     }).join('');
+  }
+
+  // Opções "Sugestões: <peso> (n)" no filtro, só nas obras cujas sugestões têm peso
+  function syncPesoOptions(inScope) {
+    const sel = $('#rvFShow');
+    const tem = S.doc.itens.some(it => pesoNome(it));
+    Object.keys(PESOS).forEach(k => {
+      let o = sel.querySelector(`option[value="p-${k}"]`);
+      if (!tem) { if (o) { if (sel.value === o.value) sel.value = ''; o.remove(); } return; }
+      if (!o) { o = document.createElement('option'); o.value = 'p-' + k; sel.appendChild(o); }
+      o.textContent = `Sugestões: ${PESOS[k].toLowerCase()} (${inScope.filter(it => it.tipo === 'sugestao' && it.peso === k).length})`;
+    });
   }
 
   function qBadge(it) {
