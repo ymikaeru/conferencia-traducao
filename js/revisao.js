@@ -27,6 +27,7 @@
       ja: '神智之光', pt: 'Shinchi no Hikari', pub: 'shinchi',
       notas: 'revisao/sugestoes.json',
       artigo: false,
+      leitor: true,          // o português conferido é o do site: vale o link "abrir no leitor"
       load: loadShinchi,
       build: (item, info) => A.buildChapter(item, info.sub),
     },
@@ -36,15 +37,20 @@
       artigo: true,
       load: loadBunmei,
       // Japonês: o original da época (data/bunmei_original_ja.json); sem ele, o modernizado do site.
-      // Português: só o livro O Nascimento da Nova Civilização (data/bunmei_pt_cmu.json); a tradução do site não entra.
+      // Português: só o livro O Nascimento da Nova Civilização (data/bunmei_pt_cmu.json); a tradução do site não entra
+      // (por isso também não há link para o leitor). Capítulo que o livro não traz: tradução nova
+      // (data/bunmei_pt_novo.json), sempre marcada como tal, para não se confundir com o texto publicado.
       build: (item, info) => {
         const o = S.original[info.cid];
         if (!o) return A.buildArticle(item);
         const ja = [o.titulo, '『文明の創造』原文（御論文）', ...o.paras].join('\n\n');
         const p = S.ptLivro[info.cid];
-        const pt = { content_ptbr: p ? ['## ' + p.titulo, ...p.paras].join('\n\n') : '', alinhamento: S.alinhamento[info.cid] };
+        const novo = !p && S.ptNovo[info.cid];
+        const src = p || novo;
+        const pt = { content_ptbr: src ? ['## ' + src.titulo, ...src.paras].join('\n\n') : '', alinhamento: S.alinhamento[info.cid] };
         return Object.assign(A.buildArticle(Object.assign({}, item, { content_jp_formatted: ja, content: ja }, pt)),
-          { original: true, ptLivro: p ? `${S.ptFonte}, p. ${p.paginas[0]}${p.paginas[1] !== p.paginas[0] ? '–' + p.paginas[1] : ''}` : '' });
+          { original: true, ptNovo: novo ? S.ptNovoFonte : '',
+            ptLivro: p ? `${S.ptFonte}, p. ${p.paginas[0]}${p.paginas[1] !== p.paginas[0] ? '–' + p.paginas[1] : ''}` : '' });
       },
     },
   };
@@ -67,6 +73,7 @@
     vols: [],              // [{ v, ja, pt }]
     original: {},          // Bunmei: id → capítulo do original (bunmei_original_ja.json)
     ptLivro: {},           // Bunmei: id → capítulo do livro em português (bunmei_pt_cmu.json)
+    ptNovo: {},            // Bunmei: id → tradução nova de capítulo que o livro não traz (bunmei_pt_novo.json)
     ptFonte: '',
     alinhamento: {},       // Bunmei: id → pareamento fixado à mão (data/bunmei_alinhamento.json)
     chapters: [],          // [{ cid, vol, sub: { label_ja, title_pt, topics }, k, grupo }] na ordem do livro
@@ -168,25 +175,29 @@
   // Bunmei no Sozo: cada artigo é um ensinamento de um tópico só. Ordem e partes do original
   // (総篇, 科学篇, 宗教篇, 天国篇). Só entram os capítulos que estão no livro em português.
   async function loadBunmei() {
-    const [idx, orig, livro, alin] = await Promise.all([
+    const [idx, orig, livro, alin, novo] = await Promise.all([
       getJSON('data/bunmei_sozo_index.json'),
       getJSON('data/bunmei_original_ja.json').catch(() => ({ capitulos: [] })),
       getJSON('data/bunmei_pt_cmu.json').catch(() => ({ capitulos: {} })),
       getJSON('data/bunmei_alinhamento.json').catch(() => ({})),
+      getJSON('data/bunmei_pt_novo.json').catch(() => ({ capitulos: {} })),
     ]);
     S.alinhamento = alin.capitulos || {};
     S.ptLivro = livro.capitulos || {};
     S.ptFonte = livro.fonte || '';
+    S.ptNovo = novo.capitulos || {};
+    S.ptNovoFonte = novo.fonte || 'feita a partir do original japonês';
     const arts = new Map();
     Object.values(idx.volumes).forEach(vol => vol.articles.forEach(a => arts.set(a.id, a)));
     S.vols.push({ v: 1, ja: idx.title_ja, pt: idx.title_pt });
     const push = (a, grupo, labelJa) => S.chapters.push({
       cid: a.id, vol: 1, k: S.chapters.length, grupo,
-      sub: { label_ja: labelJa || a.title_ja || '', title_pt: (S.ptLivro[a.id] && S.ptLivro[a.id].titulo) || (S.original[a.id] ? (a.title_ja || a.id) + ' — a traduzir' : a.title_pt || a.id), topics: [] },
+      nova: !S.ptLivro[a.id] && !!S.ptNovo[a.id],
+      sub: { label_ja: labelJa || a.title_ja || '', title_pt: (S.ptLivro[a.id] && S.ptLivro[a.id].titulo) || (S.ptNovo[a.id] && S.ptNovo[a.id].titulo) || (S.original[a.id] ? (a.title_ja || a.id) + ' — a traduzir' : a.title_pt || a.id), topics: [] },
     });
     for (const c of orig.capitulos) {
       const a = c.id && arts.get(c.id);
-      // capítulo do original que o livro não traz (弥勒三会): entra sem português, marcado "a traduzir"
+      // capítulo do original que o livro não traz (ミロクの世の実相): entra com a tradução nova, se houver; senão, "a traduzir"
       if (!a || S.original[c.id]) continue;
       S.original[c.id] = c;
       push(a, c.parte || '', c.titulo);
@@ -476,7 +487,7 @@
       const meta = [OBRA.artigo ? '' : `${n} tópicos`, notes ? `? ${notes} pergunta${notes > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
       return `${sep}<button class="rv-chap${on ? ' is-on' : ''}" data-cid="${c.cid}">
           <span class="rv-chap-ja">${esc(c.sub.label_ja || '')}</span>
-          <span class="rv-chap-pt">${OBRA.artigo ? `<span class="rv-chap-n">${c.k + 1}.</span> ` : ''}${esc(c.sub.title_pt || c.cid)}</span>
+          <span class="rv-chap-pt">${OBRA.artigo ? `<span class="rv-chap-n">${c.k + 1}.</span> ` : ''}${esc(c.sub.title_pt || c.cid)}${c.nova ? ' <span class="rv-nova-tag">tradução nova</span>' : ''}</span>
           ${meta ? `<span class="rv-chap-meta">${meta}</span>` : ''}
         </button>${chips}`;
     }).join('');
@@ -545,14 +556,17 @@
     const meta = OBRA.artigo
       ? [`${OBRA.pt} · artigo ${info.k + 1} de ${S.chapters.length}`, ch.fonte ? `<span lang="ja">${esc(ch.fonte)}</span>` : '',
         OBRA_ID === 'bunmei' && !ch.original ? 'japonês modernizado do site (sem o original)' : '',
-        OBRA_ID === 'bunmei' ? (ch.ptLivro ? 'português: ' + esc(ch.ptLivro) : 'português: não está no livro — a traduzir') : '']
+        OBRA_ID === 'bunmei' ? (ch.ptLivro ? 'português: ' + esc(ch.ptLivro) : ch.ptNovo ? 'português: não está no livro — tradução nova (IA)' : 'português: não está no livro — a traduzir') : '']
       : [`Volume ${vol} · ${esc(volTitlePt(vol))} · ${ch.topics.length} tópicos`];
-    if (S.mode !== 'github') meta.push(`<a href="reader.html?pub=${OBRA.pub}&id=${encodeURIComponent(cid)}" target="_blank" rel="noopener">abrir no leitor</a>`);
+    if (S.mode !== 'github' && OBRA.leitor) meta.push(`<a href="reader.html?pub=${OBRA.pub}&id=${encodeURIComponent(cid)}" target="_blank" rel="noopener">abrir no leitor</a>`);
     let html = `<header class="rv-chapter-head">
         <div class="ja">${esc(volTitleJa(vol))}　${esc(sub.label_ja || '')}</div>
         <h1>${esc(sub.title_pt || '')}</h1>
         <div class="meta">${meta.filter(Boolean).join(' · ')}</div>
       </header>`;
+    if (ch.ptNovo) {
+      html += `<p class="rv-nova-aviso"><b>Tradução nova</b>, ${esc(ch.ptNovo)}. Este capítulo não está no livro; o português ao lado não é texto publicado.</p>`;
+    }
     if (ch.outros) {
       html += `<p class="rv-empty">O registro japonês traz também ${ch.outros} parágrafo${ch.outros > 1 ? 's' : ''} em inglês depois do texto; ficaram de fora da comparação.</p>`;
     }
@@ -579,6 +593,7 @@
     });
     const box = $('#rvContent');
     box.innerHTML = html;
+    box.classList.toggle('is-nova', !!ch.ptNovo);
     $$('.rv-text', box).forEach(el => { el._html = el.innerHTML; });
     decorateAll();
     showHelp();
