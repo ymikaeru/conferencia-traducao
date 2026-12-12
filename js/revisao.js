@@ -718,6 +718,7 @@
   function itemTooltip(it) {
     if (it.pergunta) return 'Sua pergunta: ' + (it.nota || '');
     if (it.tipo === 'sugestao') return 'Sugestão de tradução: ' + (it.proposta || '');
+    if (it.tipo === 'relacionado') return 'Ensinamento relacionado: ' + (it.titulo || '');
     const head = it.titulo || [it.termo, it.leitura].filter(Boolean).join(' · ');
     return 'Nota do tradutor' + (head ? ': ' + head : '');
   }
@@ -784,6 +785,8 @@
     else if (it.tipo === 'sugestao') {
       body = `<p class="rv-mcard-prop">${esc(it.proposta || '')}</p>` +
         (it.nota ? `<p class="rv-mcard-text">${esc(it.nota)}</p>` : '');
+    } else if (it.tipo === 'relacionado') {
+      body = `<p class="rv-mcard-term">${esc(it.titulo || '')}</p><p class="rv-mcard-text">${esc(refsResumo(it))}</p>`;
     } else {
       const head = it.tipo === 'conceito'
         ? `<span class="ja" lang="ja">${esc(it.termo || '')}</span>${it.leitura ? ` <span class="rd">${esc(it.leitura)}</span>` : ''}`
@@ -836,11 +839,29 @@
 
   // Conceito e comentário são, para quem lê, a mesma coisa: a nota do tradutor (uma cor, um nome)
   function kind(it) {
-    return it.pergunta ? 'comentario' : it.tipo === 'sugestao' ? 'sugestao' : 'conceito';
+    return it.pergunta ? 'comentario' : it.tipo === 'sugestao' ? 'sugestao' : it.tipo === 'relacionado' ? 'relacionado' : 'conceito';
   }
 
   function tipoNome(it) {
-    return it.pergunta ? 'Sua pergunta' : it.tipo === 'sugestao' ? 'Sugestão de tradução' : 'Nota do tradutor';
+    return it.pergunta ? 'Sua pergunta' : it.tipo === 'sugestao' ? 'Sugestão de tradução'
+      : it.tipo === 'relacionado' ? 'Ensinamento relacionado' : 'Nota do tradutor';
+  }
+
+  // Ensinamento relacionado: outros textos de Meishu-Sama que tratam do mesmo ponto (campo refs:
+  // obra, local, data, ja, pt). É camada à parte: não é nota do tradutor nem sugestão.
+  function refFonte(r) { return [r.obra, r.local, r.data].filter(Boolean).join(' · '); }
+  function refsResumo(it) {
+    const rs = it.refs || [];
+    if (!rs.length) return it.semFonte ? 'Nenhum outro texto encontrado' : '';
+    return rs.map(r => { const y = /(\d{4})(?!.*\d{4})/.exec(String(r.data || '')); return r.obra + (y ? ` (${y[1]})` : ''); }).join(' · ');
+  }
+  function refsHtml(it) {
+    return (it.refs || []).map(r => `<div class="rv-ref">
+        <div class="rv-ref-src">${esc(refFonte(r))}</div>
+        <p class="rv-ref-ja" lang="ja">${esc(r.ja || '')}</p>
+        ${r.pt ? `<p class="rv-ref-pt"><span class="rv-ref-tag">tradução nova (IA)</span>${esc(r.pt)}</p>` : ''}
+        ${r.obs ? `<p class="rv-ref-obs">${esc(r.obs)}</p>` : ''}
+      </div>`).join('');
   }
 
   // Peso da sugestão: o português diz outra coisa / falta ou sobra algo / só redação
@@ -1072,7 +1093,8 @@
       <ol>
         <li>Toque numa marca colorida para ler a nota:
           <span class="sw sw-con">nota do tradutor</span>
-          <span class="sw sw-sug">sugestão de tradução</span></li>
+          <span class="sw sw-sug">sugestão de tradução</span>
+          <span class="sw sw-rel">ensinamento relacionado</span></li>
         <li>Embaixo da nota, escreva sua pergunta. Para perguntar sobre outro trecho, selecione-o e toque em <b>Perguntar</b>; a sua pergunta fica marcada em <span class="sw sw-com">cinza</span>.</li>
         <li>Eu respondo dentro da própria nota.</li>
       </ol>
@@ -1112,6 +1134,11 @@
     if (it.tipo === 'sugestao') {
       h += `<div class="rv-view-label">Nova redação</div><p class="rv-view-prop">${esc(it.proposta || '')}</p>`;
       if (it.nota) h += `<div class="rv-view-label">Por quê</div><p class="rv-view-text">${esc(it.nota)}</p>`;
+    } else if (it.tipo === 'relacionado') {
+      if (it.titulo) h += `<p class="rv-view-title">${esc(it.titulo)}</p>`;
+      if (it.nota) h += `<p class="rv-view-text">${esc(it.nota)}</p>`;
+      h += refsHtml(it);
+      h += '<p class="rv-ref-foot">Os trechos são citados como estão no original; fontes e datas conforme a base Goshinsho. A busca pode não ter achado tudo o que existe.</p>';
     } else if (!it.pergunta) {
       let lead, rest;
       if (it.tipo === 'conceito') {
@@ -1130,6 +1157,9 @@
       if (rest) h += `<details class="rv-view-more"><summary>Ler mais</summary><p class="rv-view-text">${esc(rest)}</p></details>`;
     }
     h += qaHtml(it);
+    // Os ensinamentos relacionados são escritos fora da tela: aqui só se lê e se pergunta
+    $('#rvEdit').hidden = it.tipo === 'relacionado';
+    $('#rvPop').classList.toggle('is-rel', it.tipo === 'relacionado');
     $('#rvView').innerHTML = h;
     $('#rvView').scrollTop = 0;
   }
@@ -1282,11 +1312,12 @@
     syncPesoOptions(inScope);
     const show = $('#rvFShow').value;
     let its = inScope.filter(it => !show ||
-      (show === 'perg' ? openQuestions(it).total > 0 : it.tipo === 'sugestao' && it.peso === show.slice(2)));
+      (show === 'perg' ? openQuestions(it).total > 0 : show === 'rel' ? it.tipo === 'relacionado'
+        : it.tipo === 'sugestao' && it.peso === show.slice(2)));
     its.sort((a, b) => chapOrder(a.capitulo) - chapOrder(b.capitulo) || a.topico - b.topico ||
       (a.lado === b.lado ? 0 : a.lado === 'ja' ? -1 : 1) || a.paragrafo - b.paragrafo);
     if (!its.length) {
-      list.innerHTML = `<p class="rv-empty">${show === 'perg' ? 'Nenhuma pergunta' : show ? 'Nenhuma sugestão desse peso' : 'Nenhuma nota'} ${scope === 'cap' ? (OBRA.artigo ? 'neste artigo' : 'neste capítulo') : scope === 'vol' ? 'neste volume' : 'no livro'}.<br><br>
+      list.innerHTML = `<p class="rv-empty">${show === 'perg' ? 'Nenhuma pergunta' : show === 'rel' ? 'Nenhum ensinamento relacionado' : show ? 'Nenhuma sugestão desse peso' : 'Nenhuma nota'} ${scope === 'cap' ? (OBRA.artigo ? 'neste artigo' : 'neste capítulo') : scope === 'vol' ? 'neste volume' : 'no livro'}.<br><br>
         Para perguntar sobre um trecho, selecione-o no texto e toque em <b>Perguntar</b>.</p>`;
       return;
     }
@@ -1300,7 +1331,7 @@
       else if (it.tipo === 'conceito') body = `<span class="ja">${esc(it.termo || '')}</span> ${it.leitura ? `<i>${esc(it.leitura)}</i>` : ''}${it.trecho ? ` — «<span class="${tclass}">${esc(it.trecho)}</span>»` : ''}`;
       else if (it.titulo) body = `<b>${esc(it.titulo)}</b>`;
       else body = it.trecho ? `«<span class="${tclass}">${esc(it.trecho)}</span>»` : '<i>parágrafo inteiro</i>';
-      const note = it.tipo === 'conceito' && it.explicacao ? it.explicacao
+      const note = it.tipo === 'relacionado' ? refsResumo(it) : it.tipo === 'conceito' && it.explicacao ? it.explicacao
         : it.titulo ? (it.nota || '').split('\n').slice(1).join('\n').trim() : it.nota;
       const here = S.cur && it.capitulo === S.cur.cid && it.status === 'pendente';
       const lost = here && it.trecho && S.found.get(it.id) === false
@@ -1318,6 +1349,13 @@
   // Opções "Sugestões: <peso> (n)" no filtro, só nas obras cujas sugestões têm peso
   function syncPesoOptions(inScope) {
     const sel = $('#rvFShow');
+    const nRel = inScope.filter(it => it.tipo === 'relacionado').length;
+    let oRel = sel.querySelector('option[value="rel"]');
+    if (!S.doc.itens.some(it => it.tipo === 'relacionado')) { if (oRel) { if (sel.value === 'rel') sel.value = ''; oRel.remove(); } }
+    else {
+      if (!oRel) { oRel = document.createElement('option'); oRel.value = 'rel'; sel.insertBefore(oRel, sel.children[2] || null); }
+      oRel.textContent = `Ensinamentos relacionados (${nRel})`;
+    }
     const tem = S.doc.itens.some(it => pesoNome(it));
     Object.keys(PESOS).forEach(k => {
       let o = sel.querySelector(`option[value="p-${k}"]`);
