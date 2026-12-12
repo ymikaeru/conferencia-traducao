@@ -672,5 +672,16 @@ mark.rv-mk.is-hot, mark.rv-mk.is-cur { outline: 2px solid var(--accent); outline
   content: 'tradução nova'; display: block; margin-bottom: 3px;
   font-family: var(--font-ui, inherit); font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #2F5C8C;
 }
+/* Capítulo fora do original (destinado à obra, mas ausente dos textos dela): ressalva no alto e etiqueta no índice */
+.rv-fora-aviso {
+  margin: 8px 22px 10px 56px; padding: 10px 14px; font-size: 14px; line-height: 1.5;
+  border: 1px solid rgba(154, 91, 19, .55); border-radius: 10px; background: rgba(184, 134, 11, .09);
+}
+.rv-fora-aviso b, .rv-fora-tag { color: #8A5A12; }
+.rv-fora-tag {
+  display: inline-block; font-size: 10.5px; line-height: 1.5; padding: 0 6px; margin-left: 4px; vertical-align: 1px;
+  border: 1px solid rgba(154, 91, 19, .5); border-radius: 999px; white-space: nowrap;
+}
+:is([data-theme="dark"], [data-theme="quiet"], [data-theme="focus"]) :is(.rv-fora-aviso b, .rv-fora-tag) { color: #E2B866; }
 :is([data-theme="dark"], [data-theme="quiet"], [data-theme="focus"]) :is(.rv-nova-aviso b, .rv-nova-tag),
 :is([data-theme="dark"], [data-theme="quiet"], [data-theme="focus"]) #rvContent.is-nova .rv-row .rv-cell-pt:not(.is-empty)::before { color: #9CC0E6; }

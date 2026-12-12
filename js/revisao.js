@@ -40,16 +40,18 @@
       // Português: só o livro O Nascimento da Nova Civilização (data/bunmei_pt_cmu.json); a tradução do site não entra
       // (por isso também não há link para o leitor). Capítulo que o livro não traz: tradução nova
       // (data/bunmei_pt_novo.json), sempre marcada como tal, para não se confundir com o texto publicado.
+      // Capítulo destinado à obra que nenhum texto do original traz (data/bunmei_fora_do_original.json):
+      // entra à parte, sem número, com a ressalva no alto; o japonês é o da fonte indicada lá.
       build: (item, info) => {
         const o = S.original[info.cid];
         if (!o) return A.buildArticle(item);
-        const ja = [o.titulo, '『文明の創造』原文（御論文）', ...o.paras].join('\n\n');
+        const ja = [o.titulo, o.fonte_ja || '『文明の創造』原文（御論文）', ...o.paras].join('\n\n');
         const p = S.ptLivro[info.cid];
         const novo = !p && S.ptNovo[info.cid];
         const src = p || novo;
         const pt = { content_ptbr: src ? ['## ' + src.titulo, ...src.paras].join('\n\n') : '', alinhamento: S.alinhamento[info.cid] };
         return Object.assign(A.buildArticle(Object.assign({}, item, { content_jp_formatted: ja, content: ja }, pt)),
-          { original: true, ptNovo: novo ? S.ptNovoFonte : '',
+          { original: true, ptNovo: novo ? novo.fonte || S.ptNovoFonte : '', ressalva: o.ressalva || '',
             ptLivro: p ? `${S.ptFonte}, p. ${p.paginas[0]}${p.paginas[1] !== p.paginas[0] ? '–' + p.paginas[1] : ''}` : '' });
       },
     },
@@ -175,12 +177,13 @@
   // Bunmei no Sozo: cada artigo é um ensinamento de um tópico só. Ordem e partes do original
   // (総篇, 科学篇, 宗教篇, 天国篇). Só entram os capítulos que estão no livro em português.
   async function loadBunmei() {
-    const [idx, orig, livro, alin, novo] = await Promise.all([
+    const [idx, orig, livro, alin, novo, fora] = await Promise.all([
       getJSON('data/bunmei_sozo_index.json'),
       getJSON('data/bunmei_original_ja.json').catch(() => ({ capitulos: [] })),
       getJSON('data/bunmei_pt_cmu.json').catch(() => ({ capitulos: {} })),
       getJSON('data/bunmei_alinhamento.json').catch(() => ({})),
       getJSON('data/bunmei_pt_novo.json').catch(() => ({ capitulos: {} })),
+      getJSON('data/bunmei_fora_do_original.json').catch(() => ({ capitulos: [] })),
     ]);
     S.alinhamento = alin.capitulos || {};
     S.ptLivro = livro.capitulos || {};
@@ -202,6 +205,18 @@
       S.original[c.id] = c;
       push(a, c.parte || '', c.titulo);
     }
+    // Capítulos fora do original: logo depois do capítulo indicado, sem entrar na numeração dos 56
+    for (const x of fora.capitulos || []) {
+      const i = S.chapters.findIndex(c => c.cid === x.depois);
+      if (!x.id || i < 0 || S.original[x.id]) continue;
+      S.original[x.id] = x;
+      const t = S.ptNovo[x.id];
+      S.chapters.splice(i + 1, 0, {
+        cid: x.id, vol: 1, k: -1, grupo: S.chapters[i].grupo, nova: !!t, fora: true,
+        sub: { label_ja: x.titulo, title_pt: t ? t.titulo : x.titulo + ' — a traduzir', topics: [] },
+      });
+    }
+    S.numerados = S.chapters.filter(c => !c.fora).length;
   }
 
   async function loadItem(cid) {
@@ -487,7 +502,7 @@
       const meta = [OBRA.artigo ? '' : `${n} tópicos`, notes ? `? ${notes} pergunta${notes > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
       return `${sep}<button class="rv-chap${on ? ' is-on' : ''}" data-cid="${c.cid}">
           <span class="rv-chap-ja">${esc(c.sub.label_ja || '')}</span>
-          <span class="rv-chap-pt">${OBRA.artigo ? `<span class="rv-chap-n">${c.k + 1}.</span> ` : ''}${esc(c.sub.title_pt || c.cid)}${c.nova ? ' <span class="rv-nova-tag">tradução nova</span>' : ''}</span>
+          <span class="rv-chap-pt">${OBRA.artigo && !c.fora ? `<span class="rv-chap-n">${c.k + 1}.</span> ` : ''}${esc(c.sub.title_pt || c.cid)}${c.fora ? ' <span class="rv-fora-tag">fora do original</span>' : ''}${c.nova ? ' <span class="rv-nova-tag">tradução nova</span>' : ''}</span>
           ${meta ? `<span class="rv-chap-meta">${meta}</span>` : ''}
         </button>${chips}`;
     }).join('');
@@ -502,7 +517,7 @@
     S.cur = { cid, vol: info.vol, sub: info.sub, ch: null };
     renderWhere();
     let item;
-    try { item = await loadItem(cid); } catch (e) {
+    try { item = info.fora ? { id: cid } : await loadItem(cid); } catch (e) {
       $('#rvContent').innerHTML = `<p class="rv-empty">Não consegui carregar o capítulo (${esc(e.message)}).</p>`; return;
     }
     if (S.cur.cid !== cid) return; // trocou de capítulo enquanto carregava
@@ -527,12 +542,15 @@
     const c = S.cur;
     const i = S.chapters.findIndex(x => x.cid === c.cid);
     $('#rvWhere').innerHTML = OBRA.artigo
-      ? `${esc(OBRA.pt)} · ${i + 1}/${S.chapters.length} · <b>${esc(c.sub.title_pt || '')}</b>`
+      ? `${esc(OBRA.pt)} · ${numCap(S.chapters[i])} · <b>${esc(c.sub.title_pt || '')}</b>`
       : `Vol. ${c.vol} · ${esc(volTitlePt(c.vol))} · <b>${esc(c.sub.title_pt || '')}</b>`;
     $('#rvPrev').disabled = i <= 0;
     $('#rvNext').disabled = i >= S.chapters.length - 1;
     document.title = `${c.sub.title_pt || c.cid} — Conferência`;
   }
+
+  // "12/56" nos capítulos do original; "à parte" nos que entram fora da numeração
+  function numCap(c) { return !c || c.fora ? 'à parte' : `${c.k + 1}/${S.numerados || S.chapters.length}`; }
 
   function stepChapter(d) {
     const i = S.chapters.findIndex(x => x.cid === S.cur.cid);
@@ -554,7 +572,7 @@
     const { ch, sub, vol, cid } = S.cur;
     const info = chapInfo(cid);
     const meta = OBRA.artigo
-      ? [`${OBRA.pt} · artigo ${info.k + 1} de ${S.chapters.length}`, ch.fonte ? `<span lang="ja">${esc(ch.fonte)}</span>` : '',
+      ? [info.fora ? `${OBRA.pt} · capítulo à parte, fora da numeração do original` : `${OBRA.pt} · artigo ${info.k + 1} de ${S.numerados || S.chapters.length}`, ch.fonte ? `<span lang="ja">${esc(ch.fonte)}</span>` : '',
         OBRA_ID === 'bunmei' && !ch.original ? 'japonês modernizado do site (sem o original)' : '',
         OBRA_ID === 'bunmei' ? (ch.ptLivro ? 'português: ' + esc(ch.ptLivro) : ch.ptNovo ? 'português: não está no livro — tradução nova (IA)' : 'português: não está no livro — a traduzir') : '']
       : [`Volume ${vol} · ${esc(volTitlePt(vol))} · ${ch.topics.length} tópicos`];
@@ -564,6 +582,9 @@
         <h1>${esc(sub.title_pt || '')}</h1>
         <div class="meta">${meta.filter(Boolean).join(' · ')}</div>
       </header>`;
+    if (ch.ressalva) {
+      html += `<p class="rv-fora-aviso"><b>Capítulo fora do original.</b> ${esc(ch.ressalva)}</p>`;
+    }
     if (ch.ptNovo) {
       html += `<p class="rv-nova-aviso"><b>Tradução nova</b>, ${esc(ch.ptNovo)}. Este capítulo não está no livro; o português ao lado não é texto publicado.</p>`;
     }
