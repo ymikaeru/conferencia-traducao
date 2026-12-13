@@ -47,6 +47,8 @@
     },
     // Divino Mistério (CMU): 22 textos de várias publicações, na ordem do livro. Japonês: o do site,
     // só o trecho traduzido nas palestras (data/divino_original_ja.json). Português: só o do livro.
+    // Parágrafo que o livro pulou: tradução nova (data/divino_pt_novo.json), num quadro à parte com o rótulo
+    // "não está no livro", para se saber o que foi abreviado; não aceita anotação nem entra no texto do livro.
     divino: {
       ja: '明主様 御教え', pt: 'Divino Mistério',
       notas: 'revisao/sugestoes-divino.json',
@@ -67,6 +69,7 @@
     const pt = { content_ptbr: src ? ['## ' + src.titulo, ...src.paras].join('\n\n') : '', alinhamento: S.alinhamento[info.cid] };
     return Object.assign(A.buildArticle(Object.assign({}, item, { content_jp_formatted: ja, content: ja }, pt)),
       { original: true, ptNovo: novo ? novo.fonte || S.ptNovoFonte : '', ressalva: o.ressalva || '', obs: o.obs || '',
+        trechosNovos: (p && S.ptTrechos[info.cid]) || null,
         ptLivro: p ? `${S.ptFonte}, p. ${p.paginas[0]}${p.paginas[1] !== p.paginas[0] ? '–' + p.paginas[1] : ''}` : '' });
   }
   const OBRA_ID = (() => {
@@ -89,6 +92,8 @@
     original: {},          // livros: id → capítulo do original (bunmei_original_ja.json)
     ptLivro: {},           // livros: id → capítulo em português (bunmei_pt_cmu.json, divino_pt_cmu.json)
     ptNovo: {},            // Bunmei: id → tradução nova de capítulo que o livro não traz (bunmei_pt_novo.json)
+    ptTrechos: {},         // Divino Mistério: id → { parágrafo japonês: tradução nova do que o livro pulou } (divino_pt_novo.json)
+    ptTrechosFeita: '',
     ptFonte: '',
     alinhamento: {},       // livros: id → pareamento fixado à mão (data/…_alinhamento.json)
     chapters: [],          // [{ cid, vol, sub: { label_ja, title_pt, topics }, k, grupo }] na ordem do livro
@@ -234,11 +239,14 @@
 
   // Divino Mistério: cada texto do livro é um artigo, na ordem do livro
   async function loadDivino() {
-    const [orig, livro, alin] = await Promise.all([
+    const [orig, livro, alin, novo] = await Promise.all([
       getJSON('data/divino_original_ja.json'),
       getJSON('data/divino_pt_cmu.json'),
       getJSON('data/divino_alinhamento.json').catch(() => ({})),
+      getJSON('data/divino_pt_novo.json').catch(() => ({})),
     ]);
+    S.ptTrechos = novo.trechos || {};
+    S.ptTrechosFeita = novo.feita || '';
     S.alinhamento = alin.capitulos || {};
     S.ptLivro = livro.capitulos || {};
     S.ptFonte = livro.fonte || '';
@@ -246,7 +254,7 @@
     orig.capitulos.forEach((c, k) => {
       S.original[c.id] = c;
       const p = S.ptLivro[c.id];
-      S.chapters.push({ cid: c.id, vol: 1, k, sub: { label_ja: c.titulo, title_pt: p ? p.titulo : c.titulo, topics: [] } });
+      S.chapters.push({ cid: c.id, vol: 1, k, pulados: Object.keys(S.ptTrechos[c.id] || {}).length, sub: { label_ja: c.titulo, title_pt: p ? p.titulo : c.titulo, topics: [] } });
     });
   }
 
@@ -535,7 +543,7 @@
       const meta = [OBRA.artigo ? '' : `${n} tópicos`, notes ? `? ${notes} pergunta${notes > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
       return `${sep}<button class="rv-chap${on ? ' is-on' : ''}" data-cid="${c.cid}">
           <span class="rv-chap-ja">${esc(c.sub.label_ja || '')}</span>
-          <span class="rv-chap-pt">${OBRA.artigo && !c.fora ? `<span class="rv-chap-n">${c.k + 1}.</span> ` : ''}${esc(c.sub.title_pt || c.cid)}${c.fora ? ' <span class="rv-fora-tag">fora do original</span>' : ''}${c.nova ? ' <span class="rv-nova-tag">tradução nova</span>' : ''}</span>
+          <span class="rv-chap-pt">${OBRA.artigo && !c.fora ? `<span class="rv-chap-n">${c.k + 1}.</span> ` : ''}${esc(c.sub.title_pt || c.cid)}${c.fora ? ' <span class="rv-fora-tag">fora do original</span>' : ''}${c.nova ? ' <span class="rv-nova-tag">tradução nova</span>' : ''}${c.pulados ? ` <span class="rv-nova-tag" title="Parágrafos do original que o livro não traz">${c.pulados} fora do livro</span>` : ''}</span>
           ${meta ? `<span class="rv-chap-meta">${meta}</span>` : ''}
         </button>${chips}`;
     }).join('');
@@ -626,6 +634,10 @@
     if (ch.ptNovo) {
       html += `<p class="rv-nova-aviso"><b>Tradução nova</b>, ${esc(ch.ptNovo)}. Este capítulo não está no livro; o português ao lado não é texto publicado.</p>`;
     }
+    if (ch.trechosNovos) {
+      const n = Object.keys(ch.trechosNovos).length;
+      html += `<p class="rv-nova-aviso"><b>O que o livro abreviou.</b> ${n > 1 ? `${n} parágrafos do original não estão` : 'Um parágrafo do original não está'} no livro. ${n > 1 ? 'Aparecem' : 'Aparece'} abaixo em azul, com o rótulo “não está no livro”. Essa tradução não existia: foi feita${S.ptTrechosFeita ? ' em ' + esc(S.ptTrechosFeita) : ' agora'}, por IA, a partir do japonês, só para se saber o que ficou de fora. Não é texto publicado. Os cortes no meio de um parágrafo estão nas sugestões marcadas como “Perda”.</p>`;
+    }
     if (ch.outros) {
       html += `<p class="rv-empty">O registro japonês traz também ${ch.outros} parágrafo${ch.outros > 1 ? 's' : ''} em inglês depois do texto; ficaram de fora da comparação.</p>`;
     }
@@ -663,16 +675,19 @@
     const nj = r.ja.length, np = r.pt.length;
     // Linha só com subtítulo do livro ("## …"): é natural não ter japonês, sem aviso
     const sub = !nj && np && r.pt.every(j => /^#{2,3}\s/.test(t.pt[j]));
-    const isQ = r.pt.some(j => A.ptKind(t.pt[j]) === 'q') || (ri === 0 && r.ja.some(i => i === 0 && A.jaKind(t.ja[0]) === 'q'));
+    // Verde = pergunta de um fiel (Shinchi). Nos livros não há perguntas e respostas: frase que termina em "?" não conta
+    const isQ = !OBRA.artigo && (r.pt.some(j => A.ptKind(t.pt[j]) === 'q') || (ri === 0 && r.ja.some(i => i === 0 && A.jaKind(t.ja[0]) === 'q')));
     const isNote = r.ja.some(i => A.jaKind(t.ja[i]) === 'note') || r.pt.some(j => A.ptKind(t.pt[j]) === 'note');
     const ja = nj ? r.ja.map(i => `<p class="rv-text" lang="ja" data-side="ja" data-p="${i}" data-t="${t.num}">${esc(t.ja[i])}</p>`).join('')
       : sub ? '' : '<span>Sem parágrafo correspondente no japonês</span>';
-    const pt = np ? r.pt.map(j => `<p class="rv-text" data-side="pt" data-p="${j}" data-t="${t.num}">${inlineMd(t.pt[j])}</p>`).join('')
+    const novos = np ? [] : r.ja.map(i => (S.cur.ch.trechosNovos || {})[i]).filter(Boolean);
+    const pt = novos.length ? `<div class="rv-pulado"><span class="rv-pulado-rot">Não está no livro · tradução nova${S.ptTrechosFeita ? `, de ${esc(S.ptTrechosFeita)}` : ''}</span>${novos.map(x => `<p>${inlineMd(x)}</p>`).join('')}</div>`
+      : np ? r.pt.map(j => `<p class="rv-text" data-side="pt" data-p="${j}" data-t="${t.num}">${inlineMd(t.pt[j])}</p>`).join('')
       : `<span>${OBRA.livro && !t.pt.length ? 'A traduzir' : 'Sem tradução correspondente'}</span>`;
     return `<div class="rv-row${isQ ? ' is-q' : ''}${isNote ? ' is-note' : ''}" id="t-${pad3(t.num)}-r${ri}" data-t="${t.num}" data-r="${ri}">
         <div class="rv-gutter"><button class="rv-add" data-add="${ri}" title="Perguntar sobre este parágrafo" aria-label="Perguntar sobre este parágrafo">?</button></div>
         <div class="rv-cell rv-cell-ja${nj || sub ? '' : ' is-empty'}">${ja}</div>
-        <div class="rv-cell rv-cell-pt${np ? '' : ' is-empty'}">${pt}</div>
+        <div class="rv-cell rv-cell-pt${np ? '' : novos.length ? ' is-pulado' : ' is-empty'}">${pt}</div>
         <div class="rv-cell-notes"></div>
         <div class="rv-row-notes" hidden></div>
       </div>`;
