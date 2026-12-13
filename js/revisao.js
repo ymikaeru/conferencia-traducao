@@ -4,7 +4,7 @@
    sugestões de tradução, conceitos e comentários.
 
    Cada obra tem o seu arquivo de anotações (ver OBRAS abaixo):
-   revisao/sugestoes.json (Shinchi) e revisao/sugestoes-<obra>.json (bunmei, divino, evangelho).
+   revisao/sugestoes.json (Shinchi) e revisao/sugestoes-<obra>.json (bunmei, divino, evangelho, sagrados1).
    As anotações ficam nesses arquivos quando a página é
    aberta pelo servidor da conferência (scripts/revisao_servidor.py,
    ou REVISAR.command). Fora dele, ficam só no navegador
@@ -67,6 +67,17 @@
       load: () => loadLivro('evangelho'),
       build: (item, info) => buildLivro(item, info, ''),
     },
+    // Sagrados Ensinamentos de Meishu-Sama, volume 1 (CMU): 116 textos de várias publicações, na ordem do livro.
+    // Como no Divino Mistério: japonês do site (só o trecho traduzido, nas palestras) e português só do livro.
+    // Um volume = uma obra; alguns textos juntam duas falas de datas diferentes (o aviso fica no alto do texto).
+    sagrados1: {
+      ja: '明主様 御教え', pt: 'Sagrados Ensinamentos, vol. 1',
+      notas: 'revisao/sugestoes-sagrados1.json',
+      artigo: true,
+      livro: true,
+      load: () => loadLivro('sagrados1', { indice: 'sagrados1_index' }),
+      build: (item, info) => buildLivro(item, info, ''),
+    },
   };
   // Artigo com o japonês de S.original e o português do livro (ou a tradução nova, se o livro não o traz)
   function buildLivro(item, info, fontePadrao) {
@@ -105,7 +116,7 @@
     ptTrechos: {},         // Divino Mistério: id → { parágrafo japonês: tradução nova do que o livro pulou } (divino_pt_novo.json)
     ptTrechosFeita: '',
     ptFonte: '',
-    fontes: [],            // coletâneas: origem de cada texto, na ordem do livro (divino_misterio_index.json)
+    fontes: [],            // coletâneas: origem de cada texto, na ordem do livro (divino_misterio_index.json, sagrados1_index.json)
     origem: null,          // livros que são uma obra só: de onde vêm, o que falta e versões anteriores (livros_origem.json)
     alinhamento: {},       // livros: id → pareamento fixado à mão (data/…_alinhamento.json)
     chapters: [],          // [{ cid, vol, sub: { label_ja, title_pt, topics }, k, grupo }] na ordem do livro
@@ -251,7 +262,7 @@
     S.numerados = S.chapters.filter(c => !c.fora).length;
   }
 
-  // Livros da CMU (Divino Mistério, O Evangelho de Deus): cada texto do livro é um artigo, na ordem do livro.
+  // Livros da CMU (Divino Mistério, O Evangelho de Deus, Sagrados Ensinamentos): cada texto do livro é um artigo, na ordem do livro.
   // Arquivos: data/<obra>_original_ja.json, _pt_cmu.json, _alinhamento.json e, se houver, _pt_novo.json.
   // indice: só nas coletâneas de várias publicações; dá a lista "De onde vem cada texto" (S.fontes).
   // Sem ele, o livro é uma obra só e o quadro "De onde vem" sai de data/livros_origem.json (S.origem).
@@ -645,7 +656,7 @@
       return `<tr${f.id === cid ? ' class="is-on" aria-current="true"' : ''}>
           <td class="n">${n}</td>
           <td><button type="button" data-fonte="${f.id}">${esc(p ? p.titulo : f.titulo_livro)}</button>
-            <span class="pag">p. ${a}${a !== b ? '–' + b : ''}${f.trecho ? ' · só um trecho do original' : ''}</span></td>
+            <span class="pag">p. ${a}${a !== b ? '–' + b : ''}${f.trecho || f.trechos ? (f.trechos && f.trechos.length > 1 ? ' · trechos de duas falas' : ' · só um trecho do original') : ''}</span></td>
           <td lang="ja" class="ja">${esc(f.titulo_ja)}</td>
           <td title="${esc(f.fonte_ja)}">${esc(f.publicacao)}</td>
           <td class="data">${esc(f.data)}</td>
@@ -743,7 +754,7 @@
     const isQ = !OBRA.artigo && (r.pt.some(j => A.ptKind(t.pt[j]) === 'q') || (ri === 0 && r.ja.some(i => i === 0 && A.jaKind(t.ja[0]) === 'q')));
     const isNote = r.ja.some(i => A.jaKind(t.ja[i]) === 'note') || r.pt.some(j => A.ptKind(t.pt[j]) === 'note');
     const ja = nj ? r.ja.map(i => `<p class="rv-text" lang="ja" data-side="ja" data-p="${i}" data-t="${t.num}">${esc(t.ja[i])}</p>`).join('')
-      : sub ? '' : `<span>${OBRA.livro && r.pt.every(j => /^Nota \d+ do livro:/.test(t.pt[j])) ? 'Nota do livro em português' : 'Sem parágrafo correspondente no japonês'}</span>`;
+      : sub ? '' : `<span>${OBRA.livro && r.pt.every(j => /^Nota (\d+ )?do livro:/.test(t.pt[j])) ? 'Nota do livro em português' : 'Sem parágrafo correspondente no japonês'}</span>`;
     const novos = np ? [] : r.ja.map(i => (S.cur.ch.trechosNovos || {})[i]).filter(Boolean);
     const pt = novos.length ? `<div class="rv-pulado"><span class="rv-pulado-rot">Não está no livro · tradução nova${S.ptTrechosFeita ? `, de ${esc(S.ptTrechosFeita)}` : ''}</span>${novos.map(x => `<p>${inlineMd(x)}</p>`).join('')}</div>`
       : np ? r.pt.map(j => `<p class="rv-text" data-side="pt" data-p="${j}" data-t="${t.num}">${inlineMd(t.pt[j])}</p>`).join('')
@@ -758,14 +769,16 @@
   }
 
   // Um parágrafo japonês longo, partido nas frases de cada parágrafo português:
-  // cada pedaço é uma linha, todos com o mesmo data-p (o parágrafo do original)
+  // cada pedaço é uma linha, todos com o mesmo data-p (o parágrafo do original).
+  // Com vários parágrafos japoneses na linha, r.seg[k] é a lista dos trechos: [{ i: parágrafo, t: texto }]
   function segRowHtml(t, r, ri, k) {
-    const i = r.ja[0], j = r.pt[k];
+    const j = r.pt[k];
+    const partes = Array.isArray(r.seg[k]) ? r.seg[k] : r.seg[k] ? [{ i: r.ja[0], t: r.seg[k] }] : [];
     const id = `t-${pad3(t.num)}-r${ri}${k ? '-' + k : ''}`;
-    const vazio = !r.seg[k] && !/^#{2,3}\s/.test(t.pt[j]);     // frase do português que não vem do japonês
+    const vazio = !partes.length && !/^#{2,3}\s/.test(t.pt[j]);     // frase do português que não vem do japonês
     return `<div class="rv-row rv-row-seg${k ? ' is-cont' : ''}" id="${id}" data-t="${t.num}" data-r="${ri}">
         <div class="rv-gutter"><button class="rv-add" data-add="${ri}" title="Perguntar sobre este parágrafo" aria-label="Perguntar sobre este parágrafo">?</button></div>
-        <div class="rv-cell rv-cell-ja${vazio ? ' is-empty' : ''}">${vazio ? '<span>Sem trecho correspondente no japonês</span>' : `<p class="rv-text" lang="ja" data-side="ja" data-p="${i}" data-seg="${k}" data-t="${t.num}">${esc(r.seg[k])}</p>`}</div>
+        <div class="rv-cell rv-cell-ja${vazio ? ' is-empty' : ''}">${vazio ? '<span>Sem trecho correspondente no japonês</span>' : partes.map(x => `<p class="rv-text" lang="ja" data-side="ja" data-p="${x.i}" data-seg="${k}" data-t="${t.num}">${esc(x.t)}</p>`).join('')}</div>
         <div class="rv-cell rv-cell-pt"><p class="rv-text" data-side="pt" data-p="${j}" data-t="${t.num}">${inlineMd(t.pt[j])}</p></div>
         <div class="rv-cell-notes"></div>
         <div class="rv-row-notes" hidden></div>

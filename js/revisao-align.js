@@ -270,6 +270,8 @@
   // em que começa cada um ("0|0,1,2|0,2,5.1"): nº da frase e, depois do ponto, quantas vírgulas (、) pular
   // dentro dela. Dois iguais seguidos: o primeiro não tem japonês. Subtítulo "## …" não conta.
   // Sem este campo, divide por tamanho.
+  // Com vários parágrafos japoneses na linha, o ponto leva o parágrafo na frente ("3,4|7,8,9|3:0,3:5,4:3"):
+  // cada parágrafo português fica ao lado do seu trecho, mesmo que ele passe de um parágrafo japonês a outro.
   function fixedRows(spec, I, J) {
     if (!Array.isArray(spec) || !spec.length) return null;
     const idx = s => s ? s.split(',').map(Number) : [];
@@ -302,6 +304,12 @@
     // que correspondem a cada parágrafo português (o parágrafo do original não muda)
     const c = (pt.reduce((a, p) => a + lenPt(p), 0) || 1) / (ja.reduce((a, p) => a + lenJa(p), 0) || 1);
     for (const r of rows) {
+      if (r.ja.length > 1 && r.cortes) {
+        const txt = r.pt.filter(j => !/^#{2,3}\s/.test(pt[j]));
+        const seg = cutVarios(r.ja, ja, r.cortes, txt.length);
+        if (seg) { let k = 0; r.seg = r.pt.map(j => /^#{2,3}\s/.test(pt[j]) ? [] : seg[k++]); }
+        continue;
+      }
       if (r.ja.length === 1 && r.pt.length > 1) {
         // Subtítulo português ("## …") não leva frase japonesa: fica com a célula vazia
         const txt = r.pt.filter(j => !/^#{2,3}\s/.test(pt[j]));
@@ -335,6 +343,26 @@
     return pos.map((x, k) => text.slice(x, k + 1 < m ? pos[k + 1] : text.length));
   }
 
+  // Vários parágrafos japoneses (ids) e pontos "parágrafo:frase.vírgulas" → [[{ i, t }]]: os trechos de cada
+  // parágrafo português, com o parágrafo do original de onde vêm. null se os pontos não servirem
+  function cutVarios(ids, ja, cortes, m) {
+    if (cortes.length !== m) return null;
+    const pos = cortes.map(x => { const [p, f] = x.split(':'); return { p: +p, f }; });
+    if (pos[0].p !== ids[0] || pos.some((x, k) => !x.f || !ids.includes(x.p) || (k && x.p < pos[k - 1].p))) return null;
+    const out = pos.map(() => []);
+    let dono = 0;                                   // parágrafo português que está em curso
+    for (const i of ids) {
+      const ks = pos.map((x, k) => k).filter(k => pos[k].p === i);
+      const antes = !ks.length || pos[ks[0]].f !== '0';   // começa ainda no parágrafo português anterior
+      const pontos = (antes ? ['0'] : []).concat(ks.map(k => pos[k].f));
+      const seg = cutJa(ja[i], pontos, pontos.length);
+      if (!seg) return null;
+      (antes ? [dono] : []).concat(ks).forEach((k, n) => { if (seg[n]) out[k].push({ i, t: seg[n] }); });
+      if (ks.length) dono = ks[ks.length - 1];
+    }
+    return out;
+  }
+
   // Agrupa as frases, em ordem, em m pedaços com tamanhos próximos de alvo[k] / c. → [string] ou null
   function segmentJa(text, alvo, c) {
     const sents = sentencesJa(text);
@@ -364,7 +392,7 @@
     return out;
   }
 
-  const api = { sentencesJa, cutJa, segmentJa, splitPtTopics, splitJaTopics, jaParas, ptParas, alignParas, buildChapter, buildArticle, stripMd, ptKind, jaKind };
+  const api = { sentencesJa, cutJa, cutVarios, segmentJa, splitPtTopics, splitJaTopics, jaParas, ptParas, alignParas, buildChapter, buildArticle, stripMd, ptKind, jaKind };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RevisaoAlign = api;
 })(typeof window !== 'undefined' ? window : globalThis);
