@@ -4,7 +4,7 @@
    sugestões de tradução, conceitos e comentários.
 
    Cada obra tem o seu arquivo de anotações (ver OBRAS abaixo):
-   revisao/sugestoes.json (Shinchi) e revisao/sugestoes-bunmei.json.
+   revisao/sugestoes.json (Shinchi), revisao/sugestoes-bunmei.json e revisao/sugestoes-divino.json.
    As anotações ficam nesses arquivos quando a página é
    aberta pelo servidor da conferência (scripts/revisao_servidor.py,
    ou REVISAR.command). Fora dele, ficam só no navegador
@@ -35,6 +35,7 @@
       ja: '文明の創造', pt: 'Bunmei no Sozo', pub: 'bunmei',
       notas: 'revisao/sugestoes-bunmei.json',
       artigo: true,
+      livro: true,           // o português conferido é o de um livro publicado, não o do site
       load: loadBunmei,
       // Japonês: o original da época (data/bunmei_original_ja.json); sem ele, o modernizado do site.
       // Português: só o livro O Nascimento da Nova Civilização (data/bunmei_pt_cmu.json); a tradução do site não entra
@@ -42,20 +43,32 @@
       // (data/bunmei_pt_novo.json), sempre marcada como tal, para não se confundir com o texto publicado.
       // Capítulo destinado à obra que nenhum texto do original traz (data/bunmei_fora_do_original.json):
       // entra à parte, sem número, com a ressalva no alto; o japonês é o da fonte indicada lá.
-      build: (item, info) => {
-        const o = S.original[info.cid];
-        if (!o) return A.buildArticle(item);
-        const ja = [o.titulo, o.fonte_ja || '『文明の創造』原文（御論文）', ...o.paras].join('\n\n');
-        const p = S.ptLivro[info.cid];
-        const novo = !p && S.ptNovo[info.cid];
-        const src = p || novo;
-        const pt = { content_ptbr: src ? ['## ' + src.titulo, ...src.paras].join('\n\n') : '', alinhamento: S.alinhamento[info.cid] };
-        return Object.assign(A.buildArticle(Object.assign({}, item, { content_jp_formatted: ja, content: ja }, pt)),
-          { original: true, ptNovo: novo ? novo.fonte || S.ptNovoFonte : '', ressalva: o.ressalva || '',
-            ptLivro: p ? `${S.ptFonte}, p. ${p.paginas[0]}${p.paginas[1] !== p.paginas[0] ? '–' + p.paginas[1] : ''}` : '' });
-      },
+      build: (item, info) => buildLivro(item, info, '『文明の創造』原文（御論文）'),
+    },
+    // Divino Mistério (CMU): 22 textos de várias publicações, na ordem do livro. Japonês: o do site,
+    // só o trecho traduzido nas palestras (data/divino_original_ja.json). Português: só o do livro.
+    divino: {
+      ja: '明主様 御教え', pt: 'Divino Mistério',
+      notas: 'revisao/sugestoes-divino.json',
+      artigo: true,
+      livro: true,
+      load: loadDivino,
+      build: (item, info) => buildLivro(item, info, ''),
     },
   };
+  // Artigo com o japonês de S.original e o português do livro (ou a tradução nova, se o livro não o traz)
+  function buildLivro(item, info, fontePadrao) {
+    const o = S.original[info.cid];
+    if (!o) return A.buildArticle(item);
+    const ja = [o.titulo, o.fonte_ja || fontePadrao, ...o.paras].filter(Boolean).join('\n\n');
+    const p = S.ptLivro[info.cid];
+    const novo = !p && S.ptNovo[info.cid];
+    const src = p || novo;
+    const pt = { content_ptbr: src ? ['## ' + src.titulo, ...src.paras].join('\n\n') : '', alinhamento: S.alinhamento[info.cid] };
+    return Object.assign(A.buildArticle(Object.assign({}, item, { content_jp_formatted: ja, content: ja }, pt)),
+      { original: true, ptNovo: novo ? novo.fonte || S.ptNovoFonte : '', ressalva: o.ressalva || '', obs: o.obs || '',
+        ptLivro: p ? `${S.ptFonte}, p. ${p.paginas[0]}${p.paginas[1] !== p.paginas[0] ? '–' + p.paginas[1] : ''}` : '' });
+  }
   const OBRA_ID = (() => {
     const q = new URLSearchParams(location.search).get('obra');
     const o = q || localStorage.getItem('revisao_obra') || 'shinchi';
@@ -73,11 +86,11 @@
     idToPart: null,
     parts: {},
     vols: [],              // [{ v, ja, pt }]
-    original: {},          // Bunmei: id → capítulo do original (bunmei_original_ja.json)
-    ptLivro: {},           // Bunmei: id → capítulo do livro em português (bunmei_pt_cmu.json)
+    original: {},          // livros: id → capítulo do original (bunmei_original_ja.json)
+    ptLivro: {},           // livros: id → capítulo em português (bunmei_pt_cmu.json, divino_pt_cmu.json)
     ptNovo: {},            // Bunmei: id → tradução nova de capítulo que o livro não traz (bunmei_pt_novo.json)
     ptFonte: '',
-    alinhamento: {},       // Bunmei: id → pareamento fixado à mão (data/bunmei_alinhamento.json)
+    alinhamento: {},       // livros: id → pareamento fixado à mão (data/…_alinhamento.json)
     chapters: [],          // [{ cid, vol, sub: { label_ja, title_pt, topics }, k, grupo }] na ordem do livro
     cur: null,             // { cid, vol, sub, ch }
     doc: emptyDoc(),
@@ -217,6 +230,24 @@
       });
     }
     S.numerados = S.chapters.filter(c => !c.fora).length;
+  }
+
+  // Divino Mistério: cada texto do livro é um artigo, na ordem do livro
+  async function loadDivino() {
+    const [orig, livro, alin] = await Promise.all([
+      getJSON('data/divino_original_ja.json'),
+      getJSON('data/divino_pt_cmu.json'),
+      getJSON('data/divino_alinhamento.json').catch(() => ({})),
+    ]);
+    S.alinhamento = alin.capitulos || {};
+    S.ptLivro = livro.capitulos || {};
+    S.ptFonte = livro.fonte || '';
+    S.vols.push({ v: 1, ja: '', pt: orig.titulo_pt });
+    orig.capitulos.forEach((c, k) => {
+      S.original[c.id] = c;
+      const p = S.ptLivro[c.id];
+      S.chapters.push({ cid: c.id, vol: 1, k, sub: { label_ja: c.titulo, title_pt: p ? p.titulo : c.titulo, topics: [] } });
+    });
   }
 
   async function loadItem(cid) {
@@ -401,6 +432,8 @@
       local: ['local', 'Só neste navegador'],
     }[state];
     el.className = 'rv-save is-' + T[0];
+    $('#rvSaveDot').className = 'rv-save-dot is-' + T[0];
+    $('#rvMenuToggle').title = T[1];
     el.textContent = T[1];
     el.title = state === 'local'
       ? 'Aberta sem o servidor da conferência: as anotações ficam só neste navegador. Use Exportar para levá-las a outro lugar.'
@@ -513,11 +546,13 @@
     const info = chapInfo(cid);
     if (!info) { $('#rvContent').innerHTML = `<p class="rv-empty">Capítulo não encontrado: ${esc(cid)}</p>`; return; }
     closeForm(); hideSelBar();
+    parkPop();
     $('#rvContent').innerHTML = '<p class="rv-loading">Carregando…</p>';
     S.cur = { cid, vol: info.vol, sub: info.sub, ch: null };
     renderWhere();
     let item;
-    try { item = info.fora ? { id: cid } : await loadItem(cid); } catch (e) {
+    // Nos livros, os dois lados já vieram: não é preciso baixar o texto do site
+    try { item = S.original[cid] ? { id: cid } : await loadItem(cid); } catch (e) {
       $('#rvContent').innerHTML = `<p class="rv-empty">Não consegui carregar o capítulo (${esc(e.message)}).</p>`; return;
     }
     if (S.cur.cid !== cid) return; // trocou de capítulo enquanto carregava
@@ -573,17 +608,20 @@
     const info = chapInfo(cid);
     const meta = OBRA.artigo
       ? [info.fora ? `${OBRA.pt} · capítulo à parte, fora da numeração do original` : `${OBRA.pt} · artigo ${info.k + 1} de ${S.numerados || S.chapters.length}`, ch.fonte ? `<span lang="ja">${esc(ch.fonte)}</span>` : '',
-        OBRA_ID === 'bunmei' && !ch.original ? 'japonês modernizado do site (sem o original)' : '',
-        OBRA_ID === 'bunmei' ? (ch.ptLivro ? 'português: ' + esc(ch.ptLivro) : ch.ptNovo ? 'português: não está no livro — tradução nova (IA)' : 'português: não está no livro — a traduzir') : '']
+        OBRA.livro && !ch.original ? 'japonês modernizado do site (sem o original)' : '',
+        OBRA.livro ? (ch.ptLivro ? 'português: ' + esc(ch.ptLivro) : ch.ptNovo ? 'português: não está no livro — tradução nova (IA)' : 'português: não está no livro — a traduzir') : '']
       : [`Volume ${vol} · ${esc(volTitlePt(vol))} · ${ch.topics.length} tópicos`];
     if (S.mode !== 'github' && OBRA.leitor) meta.push(`<a href="reader.html?pub=${OBRA.pub}&id=${encodeURIComponent(cid)}" target="_blank" rel="noopener">abrir no leitor</a>`);
     let html = `<header class="rv-chapter-head">
-        <div class="ja">${esc(volTitleJa(vol))}　${esc(sub.label_ja || '')}</div>
+        <div class="ja">${esc([volTitleJa(vol), sub.label_ja].filter(Boolean).join('　'))}</div>
         <h1>${esc(sub.title_pt || '')}</h1>
         <div class="meta">${meta.filter(Boolean).join(' · ')}</div>
       </header>`;
     if (ch.ressalva) {
       html += `<p class="rv-fora-aviso"><b>Capítulo fora do original.</b> ${esc(ch.ressalva)}</p>`;
+    }
+    if (ch.obs) {
+      html += `<p class="rv-fora-aviso"><b>O livro e o original.</b> ${esc(ch.obs)}</p>`;
     }
     if (ch.ptNovo) {
       html += `<p class="rv-nova-aviso"><b>Tradução nova</b>, ${esc(ch.ptNovo)}. Este capítulo não está no livro; o português ao lado não é texto publicado.</p>`;
@@ -630,7 +668,7 @@
     const ja = nj ? r.ja.map(i => `<p class="rv-text" lang="ja" data-side="ja" data-p="${i}" data-t="${t.num}">${esc(t.ja[i])}</p>`).join('')
       : sub ? '' : '<span>Sem parágrafo correspondente no japonês</span>';
     const pt = np ? r.pt.map(j => `<p class="rv-text" data-side="pt" data-p="${j}" data-t="${t.num}">${inlineMd(t.pt[j])}</p>`).join('')
-      : `<span>${OBRA_ID === 'bunmei' && !t.pt.length ? 'A traduzir' : 'Sem tradução correspondente'}</span>`;
+      : `<span>${OBRA.livro && !t.pt.length ? 'A traduzir' : 'Sem tradução correspondente'}</span>`;
     return `<div class="rv-row${isQ ? ' is-q' : ''}${isNote ? ' is-note' : ''}" id="t-${pad3(t.num)}-r${ri}" data-t="${t.num}" data-r="${ri}">
         <div class="rv-gutter"><button class="rv-add" data-add="${ri}" title="Perguntar sobre este parágrafo" aria-label="Perguntar sobre este parágrafo">?</button></div>
         <div class="rv-cell rv-cell-ja${nj || sub ? '' : ' is-empty'}">${ja}</div>
@@ -645,9 +683,10 @@
   function segRowHtml(t, r, ri, k) {
     const i = r.ja[0], j = r.pt[k];
     const id = `t-${pad3(t.num)}-r${ri}${k ? '-' + k : ''}`;
+    const vazio = !r.seg[k] && !/^#{2,3}\s/.test(t.pt[j]);     // frase do português que não vem do japonês
     return `<div class="rv-row rv-row-seg${k ? ' is-cont' : ''}" id="${id}" data-t="${t.num}" data-r="${ri}">
         <div class="rv-gutter"><button class="rv-add" data-add="${ri}" title="Perguntar sobre este parágrafo" aria-label="Perguntar sobre este parágrafo">?</button></div>
-        <div class="rv-cell rv-cell-ja"><p class="rv-text" lang="ja" data-side="ja" data-p="${i}" data-seg="${k}" data-t="${t.num}">${esc(r.seg[k])}</p></div>
+        <div class="rv-cell rv-cell-ja${vazio ? ' is-empty' : ''}">${vazio ? '<span>Sem trecho correspondente no japonês</span>' : `<p class="rv-text" lang="ja" data-side="ja" data-p="${i}" data-seg="${k}" data-t="${t.num}">${esc(r.seg[k])}</p>`}</div>
         <div class="rv-cell rv-cell-pt"><p class="rv-text" data-side="pt" data-p="${j}" data-t="${t.num}">${inlineMd(t.pt[j])}</p></div>
         <div class="rv-cell-notes"></div>
         <div class="rv-row-notes" hidden></div>
@@ -1198,7 +1237,27 @@
     // Tablet / celular: formulário fixo no alto da tela (o teclado não o cobre)
     const sheet = matchMedia('(pointer: coarse)').matches;
     pop.classList.toggle('is-sheet', sheet);
-    if (sheet) { pop.style.left = ''; pop.style.top = ''; return; }
+    // Desktop: a nota ocupa a faixa de notas, à direita (css .rv-pop.is-dock); o texto fica à vista.
+    // Com a faixa recolhida, abre logo abaixo do parágrafo (.is-inline): nada cobre o texto.
+    const wide = !sheet && matchMedia('(min-width: 1000px)').matches;
+    const row = wide && document.body.classList.contains('notes-off') ? formRow() : null;
+    const dock = wide && !row;
+    pop.classList.toggle('is-inline', !!row);
+    pop.classList.toggle('is-dock', dock);
+    if (row) row.after(pop); else parkPop();
+    if (dock) placeNotes();
+    if (dock || row) syncPopNav();
+    if (sheet || dock || row) {
+      pop.style.left = ''; pop.style.top = '';
+      if (row) {
+        // Traz a nota para a tela sem tirar o parágrafo de vista: rola só até onde ele ainda aparece inteiro
+        const over = pop.getBoundingClientRect().bottom - (innerHeight - 12);
+        const room = row.getBoundingClientRect().top - 104;
+        const d = Math.min(over, room);
+        if (d > 1) window.scrollBy({ top: d, behavior: 'smooth' });
+      }
+      return;
+    }
     const w = pop.offsetWidth, h = pop.offsetHeight;
     let left = Math.max(12, Math.min(rect.left, innerWidth - w - 12));
     let top = rect.bottom + 10;
@@ -1206,6 +1265,90 @@
     if (top + h > innerHeight - 10) top = Math.max(10, innerHeight - h - 10);
     pop.style.left = (left + scrollX) + 'px';
     pop.style.top = (top + scrollY) + 'px';
+  }
+
+  // Linha (parágrafo ou título do tópico) a que a anotação aberta se refere
+  function formRow() {
+    const a = S.form && S.form.anchor;
+    if (!a || a.capitulo !== S.cur.cid) return null;
+    const el = $('#rvContent mark.rv-mk.is-focus') ||
+      $(`#rvContent .rv-text[data-t="${a.topico}"][data-side="${a.lado}"][data-p="${a.paragrafo}"]`);
+    return el ? el.closest('.rv-row, .rv-topic-head') : null;
+  }
+  // A nota aberta abaixo do parágrafo mora dentro do texto: antes de redesenhá-lo, volta para o fim da página
+  function parkPop() {
+    const pop = $('#rvPop');
+    if (pop.parentNode !== document.body) document.body.appendChild(pop);
+    if (pop.hidden) pop.classList.remove('is-inline');
+  }
+
+  // Onde começa a faixa de notas: a nota aberta e a lista de notas ficam exatamente sobre ela
+  function placeNotes() {
+    const c = $('.rv-colhead-notes');
+    const r = c && !document.body.classList.contains('notes-off') ? c.getBoundingClientRect() : null;
+    if (r && r.width) document.documentElement.style.setProperty('--notes-left', Math.round(r.left) + 'px');
+  }
+
+  // Nota anterior / próxima sem fechar a faixa (botões ‹ › e teclas k / j)
+  function noteCards() { return $$('#rvContent .rv-mcard'); }
+  function docked() {
+    const pop = $('#rvPop');
+    return !pop.hidden && pop.classList.contains('is-view') && (pop.classList.contains('is-dock') || pop.classList.contains('is-inline'));
+  }
+  function stepNote(d) {
+    if (!docked() || !S.form || !S.form.item) return false;
+    if (askPending() && !confirm('Descartar a pergunta que você escreveu?')) return true;
+    const cs = noteCards(), i = cs.findIndex(c => c.dataset.id === S.form.item.id);
+    const nx = i < 0 ? null : cs[i + d];
+    if (!nx) return i >= 0;
+    editItem(nx.dataset.id, nx);
+    setCurCard(nx.dataset.id, true);
+    return true;
+  }
+  function syncPopNav() {
+    const id = S.form && S.form.item ? S.form.item.id : null;
+    const cs = noteCards(), i = cs.findIndex(c => c.dataset.id === id);
+    const [prev, next] = $$('#rvPopNav button');
+    prev.disabled = i <= 0;
+    next.disabled = i < 0 || i >= cs.length - 1;
+  }
+
+  // Muda a largura do texto sem perder o lugar: o ponto que estava a 220px do alto da tela volta para lá
+  function keepPlace(change) {
+    const REF = 220;
+    const row = $$('#rvContent .rv-row, #rvContent .rv-topic-head').find(r => {
+      const b = r.getBoundingClientRect();
+      return b.top <= REF && b.bottom > REF;
+    });
+    const b0 = row && row.getBoundingClientRect();
+    const frac = b0 && b0.height ? (REF - b0.top) / b0.height : 0;
+    change();
+    if (!row) return;
+    const b1 = row.getBoundingClientRect();
+    const d = b1.top + frac * b1.height - REF;
+    if (Math.abs(d) > 1) window.scrollBy(0, d);
+  }
+
+  // Índice (gaveta) e faixa de notas da margem
+  function setSide(open) {
+    document.body.classList.toggle('side-open', open);
+    $('#rvMenuBtn').setAttribute('aria-expanded', String(open));
+    if (open) $('#rvChapters .rv-chap.is-on')?.scrollIntoView({ block: 'center' });
+  }
+  function setNotes(on, keep) {
+    const apply = () => document.body.classList.toggle('notes-off', !on);
+    if (keep) keepPlace(apply); else apply();
+    const b = $('#rvNotesToggle');
+    b.textContent = on ? 'Recolher ›' : '‹ Notas';
+    b.title = on ? 'Recolher as notas da margem: o texto ocupa a largura toda' : 'Mostrar as notas na margem';
+    b.setAttribute('aria-pressed', String(on));
+    localStorage.setItem('revisao_margem', on ? '1' : '0');
+    placeNotes();
+    if (!$('#rvPop').hidden && S.form) placePop(S.form.rect);
+  }
+  function setMenu(open) {
+    $('#rvMenuBox').hidden = !open;
+    $('#rvMenuToggle').setAttribute('aria-expanded', String(open));
   }
 
   function syncFormType() {
@@ -1241,6 +1384,7 @@
     if (!force && S.form && S.form.dirty && !confirm('Descartar esta anotação?')) return false;
     if (!force && askPending() && !confirm('Descartar a pergunta que você escreveu?')) return false;
     pop.hidden = true;
+    parkPop();
     S.form = null;
     $$('mark.rv-mk.is-focus').forEach(m => m.classList.remove('is-focus'));
     return true;
@@ -1411,6 +1555,7 @@
     if (it.capitulo !== S.cur.cid) await openChapter(it.capitulo);
     const el = $(`#rvContent .rv-text[data-t="${it.topico}"][data-side="${it.lado}"][data-p="${it.paragrafo}"]`);
     if (!el) { toast('Parágrafo não encontrado: o texto mudou?'); return; }
+    if (document.body.classList.contains('notes-off') && matchMedia('(min-width: 1000px)').matches) togglePanel(false);
     const m = $(`mark.rv-mk[data-id="${id}"]`) || el;
     m.scrollIntoView({ block: 'center' });
     const row = el.closest('.rv-row');
@@ -1455,18 +1600,20 @@
   function bind() {
     $('#rvPrev').addEventListener('click', () => stepChapter(-1));
     $('#rvNext').addEventListener('click', () => stepChapter(1));
-    $('#rvMenuBtn').addEventListener('click', () => {
-      if (matchMedia('(max-width: 1199px)').matches) document.body.classList.toggle('side-open');
-      else {
-        document.body.classList.toggle('side-hidden');
-        localStorage.setItem('revisao_side', document.body.classList.contains('side-hidden') ? '0' : '1');
-      }
+    $('#rvMenuBtn').addEventListener('click', () => setSide(!document.body.classList.contains('side-open')));
+    $('#rvNotesToggle').addEventListener('click', () => setNotes(document.body.classList.contains('notes-off'), true));
+    $('#rvMenuToggle').addEventListener('click', () => setMenu($('#rvMenuBox').hidden));
+    $('#rvPopNav').addEventListener('click', e => {
+      const b = e.target.closest('[data-step]');
+      if (b) stepNote(Number(b.dataset.step));
     });
+    window.addEventListener('resize', placeNotes);
+    if (window.ResizeObserver) new ResizeObserver(placeNotes).observe($('#rvMain'));
     $('#rvChapters').addEventListener('click', e => {
       const go = e.target.closest('[data-go]');
-      if (go) { goTo(go.dataset.go); document.body.classList.remove('side-open'); return; }
+      if (go) { goTo(go.dataset.go); setSide(false); return; }
       const b = e.target.closest('[data-cid]');
-      if (b && b.dataset.cid !== S.cur.cid) { openChapter(b.dataset.cid); document.body.classList.remove('side-open'); }
+      if (b && b.dataset.cid !== S.cur.cid) { openChapter(b.dataset.cid); setSide(false); }
     });
 
     const setFont = d => {
@@ -1584,24 +1731,33 @@
       ta.focus();
       ta.setSelectionRange(ta.value.length, ta.value.length);
     });
-    $('#rvHelp').addEventListener('click', () => { localStorage.removeItem(LS_HELP); showHelp(true); });
+    $('#rvHelp').addEventListener('click', () => { setMenu(false); localStorage.removeItem(LS_HELP); showHelp(true); });
     $('#rvContent').addEventListener('click', e => {
       if (!e.target.closest('[data-help-close]')) return;
       localStorage.setItem(LS_HELP, '1');
       $('#rvHelpBox')?.remove();
     });
     document.addEventListener('mousedown', e => {
+      if (document.body.classList.contains('side-open') && !e.target.closest('#rvSide, #rvMenuBtn')) setSide(false);
+      if (!$('#rvMenuBox').hidden && !e.target.closest('#rvMenu')) setMenu(false);
       if ($('#rvPop').hidden || e.target.closest('#rvPop, #rvSelBar, mark.rv-mk, .rv-row-note, .rv-mcard, [data-add], #rvPanel')) return;
       if (!S.form.dirty && !askPending()) closeForm(true);
     });
 
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
-        if (!$('#rvPop').hidden) closeForm();
+        if (document.body.classList.contains('side-open')) setSide(false);
+        else if (!$('#rvMenuBox').hidden) setMenu(false);
+        else if (!$('#rvPop').hidden) closeForm();
         else hideSelBar();
         return;
       }
       if (e.target.closest('input, textarea, select')) return;
+      // Com a nota aberta na faixa, j / k passam para a próxima e a anterior
+      if (!e.altKey && !e.metaKey && !e.ctrlKey && (e.key === 'j' || e.key === 'k') && docked()) {
+        if (stepNote(e.key === 'j' ? 1 : -1)) e.preventDefault();
+        return;
+      }
       // j / k: próxima e anterior nota da margem; Enter abre a nota
       if (!e.altKey && !e.metaKey && !e.ctrlKey && marginOn()) {
         if (e.key === 'j' || e.key === 'k') { if (stepCard(e.key === 'j' ? 1 : -1)) e.preventDefault(); return; }
@@ -1625,7 +1781,7 @@
   // ─── Início ─────────────────────────────────────────────────
   async function init() {
     if (localStorage.getItem('revisao_swap') === '1') document.body.classList.add('swapped');
-    if (localStorage.getItem('revisao_side') === '0') document.body.classList.add('side-hidden');
+    setNotes(localStorage.getItem('revisao_margem') !== '0', false);
     $('.rv-brand-ja').textContent = OBRA.ja;
     $('.rv-brand-pt').textContent = OBRA.pt;
     $('#rvColHead').classList.toggle('is-artigo', OBRA.artigo);

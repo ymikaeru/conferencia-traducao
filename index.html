@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet"
     href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=Noto+Serif+JP:wght@400;600&display=swap">
-  <link rel="stylesheet" href="css/revisao.css?v=f7086027">
+  <link rel="stylesheet" href="css/revisao.css?v=225a143a">
   <link rel="icon" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -29,14 +29,14 @@
       if (f) document.documentElement.style.setProperty('--rv-font', f + 'px');
     })();
   </script>
-  <script src="js/revisao-align.js?v=52070965" defer></script>
+  <script src="js/revisao-align.js?v=14547c1f" defer></script>
   <script src="js/revisao-github.js?v=24755426" defer></script>
-  <script src="js/revisao.js?v=12c0cdaf" defer></script>
+  <script src="js/revisao.js?v=c2f13e42" defer></script>
 </head>
 
 <body>
   <header class="rv-top">
-    <button class="rv-icon-btn" id="rvMenuBtn" aria-label="Mostrar ou esconder o índice" title="Índice">
+    <button class="rv-icon-btn" id="rvMenuBtn" aria-label="Mostrar ou esconder o índice" aria-expanded="false" aria-controls="rvSide" title="Índice">
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
     <div class="rv-brand-wrap">
@@ -59,14 +59,39 @@
     </nav>
 
     <div class="rv-tools">
-      <span class="rv-save" id="rvSave" title="">…</span>
-      <div class="rv-seg" role="group" aria-label="Tamanho do texto">
-        <button id="rvFontDown" aria-label="Diminuir texto" title="Diminuir texto">A−</button>
-        <button id="rvFontUp" aria-label="Aumentar texto" title="Aumentar texto">A+</button>
+      <!-- Exibir: letra, lados, tema, ajuda e situação da gravação -->
+      <div class="rv-menu" id="rvMenu">
+        <button class="rv-btn-ghost rv-menu-btn" id="rvMenuToggle" aria-haspopup="true" aria-expanded="false" aria-controls="rvMenuBox">
+          <span class="rv-save-dot" id="rvSaveDot"></span>Exibir
+          <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="rv-menu-box" id="rvMenuBox" hidden>
+          <div class="rv-menu-row">
+            <span>Tamanho da letra</span>
+            <div class="rv-seg" role="group" aria-label="Tamanho do texto">
+              <button id="rvFontDown" aria-label="Diminuir texto" title="Diminuir texto">A−</button>
+              <button id="rvFontUp" aria-label="Aumentar texto" title="Aumentar texto">A+</button>
+            </div>
+          </div>
+          <div class="rv-menu-row rv-menu-row-swap">
+            <span>Japonês e português</span>
+            <button class="rv-btn-ghost" id="rvSwap" title="Trocar os lados (japonês / português)">⇄ Trocar os lados</button>
+          </div>
+          <div class="rv-menu-row">
+            <span>Tema</span>
+            <button class="rv-btn-ghost" id="rvTheme" title="Tema claro / escuro">◐ Trocar o tema</button>
+          </div>
+          <div class="rv-menu-row">
+            <span>Como usar</span>
+            <button class="rv-btn-ghost" id="rvHelp" title="Como usar a conferência">Abrir</button>
+          </div>
+          <hr>
+          <div class="rv-menu-row rv-menu-row-save">
+            <span>Anotações</span>
+            <span class="rv-save" id="rvSave" title="">…</span>
+          </div>
+        </div>
       </div>
-      <button class="rv-btn-ghost" id="rvSwap" title="Trocar os lados (japonês / português)">⇄ Lados</button>
-      <button class="rv-btn-ghost" id="rvTheme" title="Tema claro / escuro">◐</button>
-      <button class="rv-btn-ghost" id="rvHelp" title="Como usar a conferência">?</button>
       <button class="rv-btn" id="rvPanelBtn" aria-controls="rvPanel" aria-expanded="false">
         Notas <span class="rv-count" id="rvCount">0</span>
       </button>
@@ -86,7 +111,10 @@
       <div class="rv-colhead" id="rvColHead">
         <div class="rv-colhead-ja">日本語</div>
         <div class="rv-colhead-pt">Português</div>
-        <div class="rv-colhead-notes" title="j / k: próxima e anterior · Enter: abrir">Notas <span>j / k</span></div>
+        <div class="rv-colhead-notes">
+          <span class="rv-colhead-notes-label" title="j / k: próxima e anterior · Enter: abrir">Notas <span>j / k</span></span>
+          <button type="button" class="rv-notes-toggle" id="rvNotesToggle" aria-pressed="true">Recolher ›</button>
+        </div>
       </div>
       <div id="rvContent" class="rv-content">
         <p class="rv-loading">Carregando…</p>
@@ -141,6 +169,10 @@
           <label><input type="radio" name="tipo" value="conceito"> Conceito</label>
           <label><input type="radio" name="tipo" value="comentario"> Comentário</label>
         </div>
+        <span class="rv-pop-nav" id="rvPopNav">
+          <button type="button" data-step="-1" title="Nota anterior (k)" aria-label="Nota anterior">‹</button>
+          <button type="button" data-step="1" title="Próxima nota (j)" aria-label="Próxima nota">›</button>
+        </span>
         <button type="button" class="rv-icon-btn" data-close aria-label="Fechar">✕</button>
       </div>
       <h2 class="rv-pop-title" id="rvPopTitle"></h2>

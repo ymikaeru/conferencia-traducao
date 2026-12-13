@@ -266,10 +266,14 @@
 
   // Pareamento fixado à mão (["0|0", "|1", "1|2,3", "2,3|4"]: japonês|português, índices dos parágrafos).
   // Só vale se cobrir todos os parágrafos dos dois lados, em ordem; senão, fica o automático.
+  // Terceiro campo, opcional: um parágrafo japonês dividido em vários portugueses, com o ponto do japonês
+  // em que começa cada um ("0|0,1,2|0,2,5.1"): nº da frase e, depois do ponto, quantas vírgulas (、) pular
+  // dentro dela. Dois iguais seguidos: o primeiro não tem japonês. Subtítulo "## …" não conta.
+  // Sem este campo, divide por tamanho.
   function fixedRows(spec, I, J) {
     if (!Array.isArray(spec) || !spec.length) return null;
     const idx = s => s ? s.split(',').map(Number) : [];
-    const rows = spec.map(r => { const [a, b] = String(r).split('|'); return { ja: idx(a), pt: idx(b || '') }; });
+    const rows = spec.map(r => { const [a, b, c] = String(r).split('|'); return { ja: idx(a), pt: idx(b || ''), cortes: c ? c.split(',') : null }; });
     const ja = rows.flatMap(r => r.ja), pt = rows.flatMap(r => r.pt);
     const ok = (v, n) => v.length === n && v.every((x, i) => x === i);
     return ok(ja, I) && ok(pt, J) ? rows : null;
@@ -302,7 +306,7 @@
         // Subtítulo português ("## …") não leva frase japonesa: fica com a célula vazia
         const txt = r.pt.filter(j => !/^#{2,3}\s/.test(pt[j]));
         if (txt.length < 2) continue;
-        const seg = segmentJa(ja[r.ja[0]], txt.map(j => lenPt(pt[j])), c);
+        const seg = cutJa(ja[r.ja[0]], r.cortes, txt.length) || segmentJa(ja[r.ja[0]], txt.map(j => lenPt(pt[j])), c);
         if (seg) { let k = 0; r.seg = r.pt.map(j => /^#{2,3}\s/.test(pt[j]) ? '' : seg[k++]); }
       }
     }
@@ -312,10 +316,28 @@
     };
   }
 
-  // Divide o texto em frases (depois de 。？！ e do 」 que fecha a frase) e as agrupa,
-  // em ordem, em m pedaços com tamanhos próximos de alvo[k] / c. → [string] ou null
+  // Texto → frases: corta depois de 。？！ e do 」 que fecha a frase
+  function sentencesJa(text) {
+    return text.match(/[^。？！?!]*[。？！?!]+[」』）)]*|[^。？！?!]+$/g) || [text];
+  }
+
+  // Divide nos pontos indicados à mão ("frase" ou "frase.vírgulas"). → [string] ou null se não servirem
+  function cutJa(text, cortes, m) {
+    if (!cortes || cortes.length !== m) return null;
+    const sents = sentencesJa(text);
+    const pos = cortes.map(x => {
+      const [n, v] = x.split('.').map(Number);
+      const partes = sents[n] ? sents[n].split(/(?<=、)/) : [];
+      if (!partes.length || (v || 0) >= partes.length) return -1;
+      return sents.slice(0, n).join('').length + partes.slice(0, v || 0).join('').length;
+    });
+    if (pos[0] !== 0 || pos.some((x, k) => x < 0 || (k && x < pos[k - 1]))) return null;
+    return pos.map((x, k) => text.slice(x, k + 1 < m ? pos[k + 1] : text.length));
+  }
+
+  // Agrupa as frases, em ordem, em m pedaços com tamanhos próximos de alvo[k] / c. → [string] ou null
   function segmentJa(text, alvo, c) {
-    const sents = text.match(/[^。？！?!]*[。？！?!]+[」』）)]*|[^。？！?!]+$/g) || [text];
+    const sents = sentencesJa(text);
     const m = alvo.length, n = sents.length;
     if (n < m) return null;
     const L = sents.map(lenJa);
@@ -342,7 +364,7 @@
     return out;
   }
 
-  const api = { segmentJa, splitPtTopics, splitJaTopics, jaParas, ptParas, alignParas, buildChapter, buildArticle, stripMd, ptKind, jaKind };
+  const api = { sentencesJa, cutJa, segmentJa, splitPtTopics, splitJaTopics, jaParas, ptParas, alignParas, buildChapter, buildArticle, stripMd, ptKind, jaKind };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RevisaoAlign = api;
 })(typeof window !== 'undefined' ? window : globalThis);
