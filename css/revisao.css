@@ -816,3 +816,11 @@ mark.rv-mk.is-hot, mark.rv-mk.is-cur { outline: 2px solid var(--accent); outline
 .rv-anterior b { font-weight: 600; color: var(--accent); }
 .rv-anterior ul { margin: 4px 0 0; padding-left: 18px; }
 .rv-anterior .parte { color: var(--text-muted); }
+
+/* Livro de que só há a lista das fontes (Sagrados Ensinamentos 2 e 3): sem índice, notas nem colunas */
+body.so-lista :is(#rvMenuBtn, .rv-chapnav, #rvPanelBtn, .rv-colhead, .rv-menu-row-swap, .rv-menu-row-save, .rv-menu-box hr) { display: none; }
+body.so-lista .rv-menu-row:has(#rvHelp), body.so-lista #rvSaveDot { display: none; }
+.rv-fontes-so > h2 { margin: 14px 18px 4px 42px; font-size: 15px; font-weight: 600; color: var(--accent); }
+.rv-fontes-so td b { font-weight: 600; }
+.rv-fontes-so .obs { display: block; margin-top: 4px; max-width: 46em; font-size: 12.5px; color: var(--text-muted); }
+.rv-fontes-so tr.sem-fonte td { background: var(--accent-soft); }

@@ -78,6 +78,10 @@
       load: () => loadLivro('sagrados1', { indice: 'sagrados1_index' }),
       build: (item, info) => buildLivro(item, info, ''),
     },
+    // Volumes 2 e 3: por enquanto só a lista "De onde vem cada texto" (data/sagradosN_index.json), sem os textos
+    // nem anotações. Para pôr os textos: importar_sagrados.py, o alinhamento e uma entrada como a do volume 1.
+    sagrados2: { ja: '明主様 御教え', pt: 'Sagrados Ensinamentos, vol. 2', artigo: true, soLista: 'sagrados2_index' },
+    sagrados3: { ja: '明主様 御教え', pt: 'Sagrados Ensinamentos, vol. 3', artigo: true, soLista: 'sagrados3_index' },
   };
   // Artigo com o japonês de S.original e o português do livro (ou a tradução nova, se o livro não o traz)
   function buildLivro(item, info, fontePadrao) {
@@ -628,6 +632,7 @@
   function numCap(c) { return !c || c.fora ? 'à parte' : `${c.k + 1}/${S.numerados || S.chapters.length}`; }
 
   function stepChapter(d) {
+    if (!S.cur) return;
     const i = S.chapters.findIndex(x => x.cid === S.cur.cid);
     const n = S.chapters[i + d];
     if (n) openChapter(n.cid);
@@ -670,6 +675,36 @@
           <tbody>${linhas}</tbody>
         </table></div>
       </details>`;
+  }
+
+  // Livro de que só há a lista das fontes (OBRA.soLista): a página é a lista, aberta, com as observações em cada linha
+  async function renderLista() {
+    const ind = await getJSON(`data/${OBRA.soLista}.json`);
+    const caps = ind.capitulos, sem = caps.filter(f => !f.registros.length).length;
+    document.title = `${OBRA.pt} — De onde vem cada texto`;
+    $('#rvContent').innerHTML = `<header class="rv-chapter-head">
+        <h1>${esc(ind.titulo_pt)}</h1>
+        <div class="meta">${esc(ind.fonte)} · ${caps.length} textos</div>
+      </header>
+      <section class="rv-fontes rv-fontes-so">
+        <h2>De onde vem cada texto deste livro</h2>
+        <p>Deste volume há só a lista das fontes; os textos ainda não estão na conferência.${sem ? ` De ${sem} textos, o original não foi achado.` : ''}</p>
+        <div class="rv-fontes-rolo"><table>
+          <thead><tr><th>Nº</th><th>No livro</th><th>Título original</th><th>Publicação</th><th>Data</th></tr></thead>
+          <tbody>${caps.map(f => {
+            const [a, b] = f.paginas;
+            const parte = f.parcial > 1 ? ' · trechos de duas falas' : f.parcial ? ' · só um trecho do original' : '';
+            return `<tr${f.registros.length ? '' : ' class="sem-fonte"'}>
+              <td class="n">${f.capitulo}</td>
+              <td><b>${esc(f.titulo_livro)}</b>
+                <span class="pag">p. ${a}${a !== b ? '–' + b : ''}${parte}</span>${f.obs ? `<span class="obs">${esc(f.obs)}</span>` : ''}</td>
+              <td lang="ja" class="ja">${esc(f.titulo_ja || '—')}</td>
+              <td title="${esc(f.fonte_ja)}">${esc(f.publicacao)}</td>
+              <td class="data">${esc(f.data || '—')}</td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table></div>
+      </section>`;
   }
 
   // "De onde vem", nos livros que são uma obra só (S.origem): obra, data e o que falta em relação ao original;
@@ -1906,11 +1941,13 @@
     menu.addEventListener('click', e => { const b = e.target.closest('[data-obra]'); if (b) { setMenu(false); goObra(b.dataset.obra); } });
     document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.rv-brand-wrap')) setMenu(false); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) setMenu(false); });
+    document.body.classList.toggle('so-lista', !!OBRA.soLista);
     bind();
     try {
       const st = await detectMode();
       if (st !== 'ok') { showConnect(st === 'token-bad'); return; }
       $('#rvDisconnect').hidden = S.mode !== 'github';
+      if (OBRA.soLista) { await renderLista(); return; }
       await Promise.all([loadBook(), loadDoc()]);
     } catch (e) {
       $('#rvContent').innerHTML = `<p class="rv-empty">Não consegui carregar os dados (${esc(e.message)}).</p>`;
