@@ -782,3 +782,37 @@ mark.rv-mk.is-hot, mark.rv-mk.is-cur { outline: 2px solid var(--accent); outline
 :is([data-theme="dark"], [data-theme="quiet"], [data-theme="focus"]) :is(.rv-fora-aviso b, .rv-fora-tag) { color: #E2B866; }
 :is([data-theme="dark"], [data-theme="quiet"], [data-theme="focus"]) :is(.rv-nova-aviso b, .rv-nova-tag, .rv-pulado-rot),
 :is([data-theme="dark"], [data-theme="quiet"], [data-theme="focus"]) #rvContent.is-nova .rv-row .rv-cell-pt:not(.is-empty)::before { color: #9CC0E6; }
+
+/* ─── "De onde vem cada texto" (livros que reúnem várias publicações) ─── */
+.rv-fontes { margin: 10px 14px 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.rv-fontes > summary {
+  cursor: pointer; padding: 11px 18px 11px 42px; font-size: 14px; font-weight: 600; color: var(--accent);
+  list-style: none; position: relative; border-radius: var(--radius);
+}
+.rv-fontes > summary::-webkit-details-marker { display: none; }
+.rv-fontes > summary::before { content: '›'; position: absolute; left: 22px; font-size: 19px; line-height: 1; transition: transform .15s; }
+.rv-fontes[open] > summary::before { transform: rotate(90deg); }
+.rv-fontes > summary:hover { background: var(--hover-bg); }
+.rv-fontes > p { margin: 0 18px 10px 42px; font-size: 13px; color: var(--text-muted); }
+.rv-fontes-rolo { overflow-x: auto; padding: 0 18px 14px 34px; }
+.rv-fontes table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.45; }
+.rv-fontes th { text-align: left; font-size: 12px; font-weight: 600; color: var(--text-muted); padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.rv-fontes td { padding: 8px; vertical-align: top; border-bottom: 1px solid var(--border); }
+.rv-fontes tr:last-child td { border-bottom: 0; }
+.rv-fontes tr.is-on td { background: var(--accent-soft); }
+.rv-fontes td.n { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.rv-fontes td.ja { font-family: var(--font-ja); }
+.rv-fontes td.data { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rv-fontes .pag { display: block; font-size: 12px; color: var(--text-muted); }
+.rv-fontes button { font: inherit; text-align: left; color: var(--text-main); background: none; border: 0; padding: 0; cursor: pointer; }
+.rv-fontes button:hover { color: var(--accent); text-decoration: underline; }
+
+/* ─── "De onde vem" (livros que são uma obra só) e versão anterior do texto ─── */
+.rv-origem > summary .falta { margin-left: 6px; font-weight: 400; color: var(--text-muted); }
+.rv-origem > summary .falta::before { content: '· '; }
+.rv-origem > p { font-size: 14px; line-height: 1.55; color: var(--text-main); }
+.rv-origem > p:last-child { margin-bottom: 14px; }
+.rv-anterior { margin: 8px 14px 0; padding: 11px 18px 11px 42px; font-size: 14px; line-height: 1.55; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.rv-anterior b { font-weight: 600; color: var(--accent); }
+.rv-anterior ul { margin: 4px 0 0; padding-left: 18px; }
+.rv-anterior .parte { color: var(--text-muted); }

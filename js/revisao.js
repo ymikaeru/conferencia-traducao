@@ -1,10 +1,10 @@
 /* =============================================================
-   revisao.js — Conferência da tradução (Shinchi no Hikari, Bunmei no Sozo)
+   revisao.js — Conferência da tradução (Shinchi no Hikari, Bunmei no Sozo e livros da CMU)
    Japonês e português lado a lado, parágrafo a parágrafo, com
    sugestões de tradução, conceitos e comentários.
 
    Cada obra tem o seu arquivo de anotações (ver OBRAS abaixo):
-   revisao/sugestoes.json (Shinchi), revisao/sugestoes-bunmei.json e revisao/sugestoes-divino.json.
+   revisao/sugestoes.json (Shinchi) e revisao/sugestoes-<obra>.json (bunmei, divino, evangelho).
    As anotações ficam nesses arquivos quando a página é
    aberta pelo servidor da conferência (scripts/revisao_servidor.py,
    ou REVISAR.command). Fora dele, ficam só no navegador
@@ -54,7 +54,17 @@
       notas: 'revisao/sugestoes-divino.json',
       artigo: true,
       livro: true,
-      load: loadDivino,
+      load: () => loadLivro('divino', { indice: 'divino_misterio_index' }),
+      build: (item, info) => buildLivro(item, info, ''),
+    },
+    // O Evangelho de Deus (CMU): 天国の福音 (1947) inteiro, 98 textos na ordem do livro, em três partes.
+    // Japonês: o do site (data/evangelho_original_ja.json). Português: só o do livro (data/evangelho_pt_cmu.json).
+    evangelho: {
+      ja: '天国の福音', pt: 'O Evangelho de Deus',
+      notas: 'revisao/sugestoes-evangelho.json',
+      artigo: true,
+      livro: true,
+      load: () => loadLivro('evangelho'),
       build: (item, info) => buildLivro(item, info, ''),
     },
   };
@@ -95,6 +105,8 @@
     ptTrechos: {},         // Divino Mistério: id → { parágrafo japonês: tradução nova do que o livro pulou } (divino_pt_novo.json)
     ptTrechosFeita: '',
     ptFonte: '',
+    fontes: [],            // coletâneas: origem de cada texto, na ordem do livro (divino_misterio_index.json)
+    origem: null,          // livros que são uma obra só: de onde vêm, o que falta e versões anteriores (livros_origem.json)
     alinhamento: {},       // livros: id → pareamento fixado à mão (data/…_alinhamento.json)
     chapters: [],          // [{ cid, vol, sub: { label_ja, title_pt, topics }, k, grupo }] na ordem do livro
     cur: null,             // { cid, vol, sub, ch }
@@ -195,14 +207,16 @@
   // Bunmei no Sozo: cada artigo é um ensinamento de um tópico só. Ordem e partes do original
   // (総篇, 科学篇, 宗教篇, 天国篇). Só entram os capítulos que estão no livro em português.
   async function loadBunmei() {
-    const [idx, orig, livro, alin, novo, fora] = await Promise.all([
+    const [idx, orig, livro, alin, novo, fora, origem] = await Promise.all([
       getJSON('data/bunmei_sozo_index.json'),
       getJSON('data/bunmei_original_ja.json').catch(() => ({ capitulos: [] })),
       getJSON('data/bunmei_pt_cmu.json').catch(() => ({ capitulos: {} })),
       getJSON('data/bunmei_alinhamento.json').catch(() => ({})),
       getJSON('data/bunmei_pt_novo.json').catch(() => ({ capitulos: {} })),
       getJSON('data/bunmei_fora_do_original.json').catch(() => ({ capitulos: [] })),
+      getJSON('data/livros_origem.json').catch(() => ({})),
     ]);
+    S.origem = origem.bunmei || null;
     S.alinhamento = alin.capitulos || {};
     S.ptLivro = livro.capitulos || {};
     S.ptFonte = livro.fonte || '';
@@ -237,24 +251,31 @@
     S.numerados = S.chapters.filter(c => !c.fora).length;
   }
 
-  // Divino Mistério: cada texto do livro é um artigo, na ordem do livro
-  async function loadDivino() {
-    const [orig, livro, alin, novo] = await Promise.all([
-      getJSON('data/divino_original_ja.json'),
-      getJSON('data/divino_pt_cmu.json'),
-      getJSON('data/divino_alinhamento.json').catch(() => ({})),
-      getJSON('data/divino_pt_novo.json').catch(() => ({})),
+  // Livros da CMU (Divino Mistério, O Evangelho de Deus): cada texto do livro é um artigo, na ordem do livro.
+  // Arquivos: data/<obra>_original_ja.json, _pt_cmu.json, _alinhamento.json e, se houver, _pt_novo.json.
+  // indice: só nas coletâneas de várias publicações; dá a lista "De onde vem cada texto" (S.fontes).
+  // Sem ele, o livro é uma obra só e o quadro "De onde vem" sai de data/livros_origem.json (S.origem).
+  async function loadLivro(obra, { indice } = {}) {
+    const [orig, livro, alin, novo, ind, origem] = await Promise.all([
+      getJSON(`data/${obra}_original_ja.json`),
+      getJSON(`data/${obra}_pt_cmu.json`),
+      getJSON(`data/${obra}_alinhamento.json`).catch(() => ({})),
+      obra === 'divino' ? getJSON(`data/${obra}_pt_novo.json`).catch(() => ({})) : {},
+      indice ? getJSON(`data/${indice}.json`).catch(() => ({})) : {},
+      indice ? {} : getJSON('data/livros_origem.json').catch(() => ({})),
     ]);
+    S.origem = origem[obra] || null;
     S.ptTrechos = novo.trechos || {};
     S.ptTrechosFeita = novo.feita || '';
     S.alinhamento = alin.capitulos || {};
     S.ptLivro = livro.capitulos || {};
     S.ptFonte = livro.fonte || '';
+    S.fontes = ind.capitulos || [];
     S.vols.push({ v: 1, ja: '', pt: orig.titulo_pt });
     orig.capitulos.forEach((c, k) => {
       S.original[c.id] = c;
       const p = S.ptLivro[c.id];
-      S.chapters.push({ cid: c.id, vol: 1, k, pulados: Object.keys(S.ptTrechos[c.id] || {}).length, sub: { label_ja: c.titulo, title_pt: p ? p.titulo : c.titulo, topics: [] } });
+      S.chapters.push({ cid: c.id, vol: 1, k, grupo: c.grupo, pulados: Object.keys(S.ptTrechos[c.id] || {}).length, sub: { label_ja: c.titulo, title_pt: p ? p.titulo : c.titulo, topics: [] } });
     });
   }
 
@@ -611,6 +632,48 @@
   }
 
   // ─── Capítulo ───────────────────────────────────────────────
+  // "De onde vem cada texto": só nos livros que reúnem textos de várias publicações (S.fontes).
+  // Fica fechada no alto do texto; clicar numa linha abre aquele texto.
+  function fontesHtml(cid) {
+    if (!S.fontes.length) return '';
+    let cap = null;
+    const linhas = S.fontes.map(f => {
+      const p = S.ptLivro[f.id];
+      const [a, b] = (p && p.paginas) || f.paginas;
+      const n = f.capitulo === cap ? '' : f.capitulo;
+      cap = f.capitulo;
+      return `<tr${f.id === cid ? ' class="is-on" aria-current="true"' : ''}>
+          <td class="n">${n}</td>
+          <td><button type="button" data-fonte="${f.id}">${esc(p ? p.titulo : f.titulo_livro)}</button>
+            <span class="pag">p. ${a}${a !== b ? '–' + b : ''}${f.trecho ? ' · só um trecho do original' : ''}</span></td>
+          <td lang="ja" class="ja">${esc(f.titulo_ja)}</td>
+          <td title="${esc(f.fonte_ja)}">${esc(f.publicacao)}</td>
+          <td class="data">${esc(f.data)}</td>
+        </tr>`;
+    }).join('');
+    return `<details class="rv-fontes">
+        <summary>De onde vem cada texto deste livro</summary>
+        <p>O livro reúne textos de várias publicações. Clique num título para abrir o texto.</p>
+        <div class="rv-fontes-rolo"><table>
+          <thead><tr><th>Nº</th><th>No livro</th><th>Título original</th><th>Publicação</th><th>Data</th></tr></thead>
+          <tbody>${linhas}</tbody>
+        </table></div>
+      </details>`;
+  }
+
+  // "De onde vem", nos livros que são uma obra só (S.origem): obra, data e o que falta em relação ao original;
+  // embaixo, sempre à vista, a versão anterior deste texto, quando há. O capítulo à parte tem a própria ressalva.
+  function origemHtml(cid, fora) {
+    const o = S.origem;
+    if (!o || fora) return '';
+    const ant = (o.anteriores || {})[cid] || [];
+    const linha = a => `「<span lang="ja">${esc(a.titulo_ja)}</span>」, em ${inlineMd(a.onde)}${a.parte ? ` <span class="parte">(${esc(a.parte)})</span>` : ''}`;
+    return `<details class="rv-fontes rv-origem">
+        <summary>De onde vem: ${inlineMd(o.resumo)} <span class="falta">${esc(o.falta)}</span></summary>
+        ${o.textos.map(t => `<p>${inlineMd(t)}</p>`).join('')}
+      </details>${ant.length ? `<div class="rv-anterior"><b>${ant[0].igual ? 'Este texto já tinha saído antes, quase igual' : ant.length > 1 ? 'Este texto reescreve textos anteriores' : 'Este texto reescreve um anterior'}:</b> ${ant.length > 1 ? `<ul>${ant.map(a => `<li>${linha(a)}</li>`).join('')}</ul>` : linha(ant[0]) + '.'}</div>` : ''}`;
+  }
+
   function renderChapter() {
     const { ch, sub, vol, cid } = S.cur;
     const info = chapInfo(cid);
@@ -625,6 +688,7 @@
         <h1>${esc(sub.title_pt || '')}</h1>
         <div class="meta">${meta.filter(Boolean).join(' · ')}</div>
       </header>`;
+    html += fontesHtml(cid) + origemHtml(cid, info.fora);
     if (ch.ressalva) {
       html += `<p class="rv-fora-aviso"><b>Capítulo fora do original.</b> ${esc(ch.ressalva)}</p>`;
     }
@@ -679,7 +743,7 @@
     const isQ = !OBRA.artigo && (r.pt.some(j => A.ptKind(t.pt[j]) === 'q') || (ri === 0 && r.ja.some(i => i === 0 && A.jaKind(t.ja[0]) === 'q')));
     const isNote = r.ja.some(i => A.jaKind(t.ja[i]) === 'note') || r.pt.some(j => A.ptKind(t.pt[j]) === 'note');
     const ja = nj ? r.ja.map(i => `<p class="rv-text" lang="ja" data-side="ja" data-p="${i}" data-t="${t.num}">${esc(t.ja[i])}</p>`).join('')
-      : sub ? '' : '<span>Sem parágrafo correspondente no japonês</span>';
+      : sub ? '' : `<span>${OBRA.livro && r.pt.every(j => /^Nota \d+ do livro:/.test(t.pt[j])) ? 'Nota do livro em português' : 'Sem parágrafo correspondente no japonês'}</span>`;
     const novos = np ? [] : r.ja.map(i => (S.cur.ch.trechosNovos || {})[i]).filter(Boolean);
     const pt = novos.length ? `<div class="rv-pulado"><span class="rv-pulado-rot">Não está no livro · tradução nova${S.ptTrechosFeita ? `, de ${esc(S.ptTrechosFeita)}` : ''}</span>${novos.map(x => `<p>${inlineMd(x)}</p>`).join('')}</div>`
       : np ? r.pt.map(j => `<p class="rv-text" data-side="pt" data-p="${j}" data-t="${t.num}">${inlineMd(t.pt[j])}</p>`).join('')
@@ -1785,6 +1849,10 @@
     });
     window.addEventListener('resize', hideSelBar);
     $('#rvDisconnect').addEventListener('click', disconnect);
+    $('#rvContent').addEventListener('click', e => {
+      const b = e.target.closest('[data-fonte]');
+      if (b) openChapter(b.dataset.fonte);
+    });
     // No tablet, trocar de app ou bloquear a tela: grava o que estiver pendente
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
     window.addEventListener('pagehide', flushSave);
