@@ -1076,7 +1076,10 @@
   }
 
   // Peso da sugestão: o português diz outra coisa / falta ou sobra algo / só redação
-  const PESOS = { sentido: 'Erro de sentido', perda: 'Perda', polimento: 'Polimento' };
+  // É a primeira triagem, larga; a categoria (CATS) vem depois, ponto a ponto. Os nomes não repetem os das categorias.
+  const PESOS = { sentido: 'Muda o sentido', perda: 'Falta ou sobra algo', polimento: 'Polimento' };
+  // Sugestão de sentido ou de perda que ainda não recebeu categoria nem grau, numa obra que já tem destaques
+  function aClassificar(it) { return it.tipo === 'sugestao' && !!PESOS[it.peso] && it.peso !== 'polimento' && !destNome(it) && S.doc.itens.some(destNome); }
   function pesoNome(it) { return (it.tipo === 'sugestao' && PESOS[it.peso]) || ''; }
   // Destaque: os pontos que merecem mais atenção, escolhidos um a um (campo `destaque` = o motivo, como está nos dados).
   // Só eles ganham a cor forte; o peso sozinho não destaca, porque há centenas de cada um.
@@ -1096,11 +1099,12 @@
   function catDe(it) { return !destNome(it) ? '' : CAT_DE[it.destaque] || (it.peso === 'sentido' ? 'sentido' : it.peso === 'perda' ? 'prof' : 'erro'); }
   function catCurto(k) { return CAT[k].nome.toLowerCase(); }
   function aDecidir(it) { return !!destNome(it) && (it.destaque === 'decidir' || it.decidir === true); }
-  // A urgência é o grau (campo `grau`): com quanto de diferente o leitor fica em relação ao original. Na tela, é a força da cor.
+  // O grau (campo `grau`) é a distância do original: com quanto de diferente o leitor fica. Não mede se há erro (isso é a categoria),
+  // e sim quanto do sentido se perdeu. Na tela, é a força da cor e a bolinha.
   const GRAUS = [
-    { g: 3, nome: 'Ensinamento alterado', diz: 'O livro ensina outra coisa, ou o centro do texto não chega ao leitor. Corrigir primeiro.' },
-    { g: 2, nome: 'Ensinamento incompleto', diz: 'A ideia geral chega, mas falta ou sobra uma parte que pesa.' },
-    { g: 1, nome: 'Ensinamento preservado', diz: 'O ensino chega inteiro; perdeu-se a força, o humor, a imagem ou um detalhe.' },
+    { g: 3, dist: 'grande', curto: 'alterado', nome: 'Ensinamento alterado', diz: 'O livro ensina outra coisa, ou o centro do texto não chega ao leitor. Corrigir primeiro.' },
+    { g: 2, dist: 'média', curto: 'incompleto', nome: 'Ensinamento incompleto', diz: 'A ideia geral chega, mas falta ou sobra uma parte que pesa.' },
+    { g: 1, dist: 'pequena', curto: 'preservado', nome: 'Ensinamento preservado', diz: 'O ensino chega inteiro; perdeu-se a força, o humor, a imagem ou um detalhe.' },
   ];
   function grauDe(it) { return destNome(it) ? Math.min(3, Math.max(1, Number(it.grau) || 1)) : 0; }
   function grauNome(it) { const x = GRAUS.find(y => y.g === grauDe(it)); return x ? x.nome : ''; }
@@ -1144,10 +1148,14 @@
     document.body.dataset.foco = String(S.foco);
     const foco = max >= 2 ? `<span class="rv-foco"><span>Mostrar</span>${[[0, 'tudo'], [2, 'alterado e incompleto'], [3, 'só alterado']].filter(x => x[0] <= max).map(([f, t]) =>
       `<button type="button" data-foco="${f}" class="${S.foco === f ? 'is-on' : ''}" aria-pressed="${S.foco === f}">${t}</button>`).join('')}</span>` : '';
-    box.innerHTML = gs.map(([x, , motivos]) => `<span class="rv-graus-g"><span class="rv-graus-t" title="${esc(x.diz)}"><i class="rv-urg u${x.g}"></i>${x.nome}</span>${motivos.map(([k, n]) =>
-      `<button type="button" class="rv-grau-b is-dest m-${k} g${x.g}" data-grau="${x.g}" data-motivo="${k}" title="${esc(CAT[k].diz)} Toque para ir ao próximo.">${motivoConta(k, n)}</button>`).join('')}</span>`).join('')
+    // A distância do original é do texto inteiro e aparece uma vez só, aqui: a do ponto mais distante. Nas notas fica só a categoria.
+    const d = gs.length ? gs[0][0] : null;
+    const dist = d ? `<span class="rv-graus-d" title="${esc(d.diz)}"><i class="rv-urg u${d.g}"></i>Distância do original: <b>${d.dist}</b> · ${d.nome.toLowerCase()}</span>`
+      : `<span class="rv-graus-d" title="As correções deste texto ainda não receberam categoria"><i class="rv-urg ust"></i>Distância do original: ainda a classificar</span>`;
+    box.innerHTML = dist + `<span class="rv-graus-g">${gs.map(([x, , motivos]) => motivos.map(([k, n]) =>
+      `<button type="button" class="rv-grau-b is-dest m-${k} g${x.g}" data-grau="${x.g}" data-motivo="${k}" title="${esc(CAT[k].diz)} Toque para ir ao próximo.">${motivoConta(k, n)}</button>`).join('')).join('')}`
       + (dec ? `<button type="button" class="rv-grau-b is-dec" data-dec title="Pontos que esperam uma decisão sua. Toque para ir ao próximo.">${dec} a decidir</button>` : '')
-      + (st ? `<button type="button" class="rv-grau-b is-semtipo" data-semtipo title="Correções que ainda não têm tipo nem cor. Toque para ir à próxima.">${st} a classificar</button>` : '') + foco;
+      + (st ? `<button type="button" class="rv-grau-b is-semtipo" data-semtipo title="Correções que ainda não têm categoria. Toque para ir à próxima.">${st} a classificar</button>` : '') + '</span>' + foco;
   }
   function irPonto(sel) {
     const ids = [...new Set($$('#rvContent mark' + sel).map(m => m.dataset.id))];
@@ -1162,7 +1170,10 @@
     return x ? `<i class="rv-urg u${m.urg}" title="${x.nome}"></i>` : m.st ? '<i class="rv-urg ust" title="Ainda a classificar"></i>' : '<i class="rv-urg u0"></i>';
   }
   function grausIndice(m) {
-    return `<span class="rv-cols">${CATS.map(c => { const x = m.cats[c.k]; return x.n ? `<b class="rv-col is-dest m-${c.k} g${x.g}">${x.n}</b>` : '<span class="rv-col">·</span>'; }).join('')}${m.dec ? `<b class="rv-col is-dec">${m.dec}</b>` : '<span class="rv-col">·</span>'}</span>`;
+    const x = GRAUS.find(y => y.g === m.urg);
+    // A distância do original também por escrito, numa coluna própria
+    const dist = `<span class="rv-chap-dist d${m.urg}${!x && m.st ? ' is-st' : ''}">${x ? x.dist : m.st ? 'a classificar' : ''}</span>`;
+    return `${dist}<span class="rv-cols">${CATS.map(c => { const x = m.cats[c.k]; return x.n ? `<b class="rv-col is-dest m-${c.k} g${x.g}">${x.n}</b>` : '<span class="rv-col">·</span>'; }).join('')}${m.dec ? `<b class="rv-col is-dec">${m.dec}</b>` : '<span class="rv-col">·</span>'}</span>`;
   }
   // Cabeçalho das colunas, com o total da obra; tocar numa coluna mostra só os textos que a têm
   function legendaIndice() {
@@ -1173,17 +1184,17 @@
         <i></i><span class="rv-leg-n">${nome}</span><span class="rv-leg-c">${col}</span><b>${n}</b></button>`;
     return `<div class="rv-graus-leg">
       <div class="rv-leg-top">
-        <span class="rv-leg-f">${GRAUS.map(x => `<span title="${esc(x.diz)}"><i class="rv-urg u${x.g}"></i>${x.nome.toLowerCase()}</span>`).join('')}<span title="O texto tem correções de sentido ou de perda que ainda não receberam tipo nem grau"><i class="rv-urg ust"></i>ainda a classificar</span><span title="Só polimento ou notas">sem bolinha: nada de peso</span></span>
-        <button type="button" class="rv-leg-ord${S.idxUrg ? ' is-on' : ''}" data-ord aria-pressed="${!!S.idxUrg}" title="Põe no alto os textos em que o Ensinamento mais mudou">${S.idxUrg ? '✓ ' : ''}Mais graves primeiro</button>
+        <span class="rv-leg-f"><span>Distância do original:</span>${GRAUS.map(x => `<span title="${esc(x.nome + '. ' + x.diz)}"><i class="rv-urg u${x.g}"></i>${x.dist} (${x.curto})</span>`).join('')}<span title="O texto tem correções de sentido ou de perda que ainda não receberam tipo nem grau"><i class="rv-urg ust"></i>ainda a classificar</span><span title="Só polimento ou notas">sem bolinha: nada de peso</span></span>
+        <button type="button" class="rv-leg-ord${S.idxUrg ? ' is-on' : ''}" data-ord aria-pressed="${!!S.idxUrg}" title="Põe no alto os textos em que o Ensinamento mais mudou">${S.idxUrg ? '✓ ' : ''}Mais distantes primeiro</button>
       </div>
-      <div class="rv-leg-cols"><span class="rv-leg-esq">${st ? `${st} correções de sentido e de perda ainda sem classificar` : ''}</span><span class="rv-cols">${CATS.map(c =>
+      <div class="rv-leg-cols"><span class="rv-leg-esq">${st ? `${st} correções ainda a classificar (mudam o sentido, ou falta ou sobra algo)` : ''}</span><span class="rv-leg-dist">Distância do original</span><span class="rv-cols">${CATS.map(c =>
         head(c.k, c.nome, c.col, its.filter(it => catDe(it) === c.k).length, c.diz, `is-dest m-${c.k} g3`)).join('')}${
         head('dec', 'A decidir', 'Decidir', its.filter(aDecidir).length, 'Pontos que esperam uma decisão sua.', 'is-dec')}</span></div></div>`;
   }
   function pesoTag(it) {
-    if (destNome(it)) return `<span class="rv-peso${destCls(it)}" title="${esc(DESTAQUES[it.destaque])}">${catCurto(catDe(it))}</span><span class="rv-peso">${grauNome(it).toLowerCase()}</span>${aDecidir(it) ? '<span class="rv-peso is-dec">a decidir</span>' : ''}`;
+    if (destNome(it)) return `<span class="rv-peso${destCls(it)}" title="${esc(DESTAQUES[it.destaque])}">${catCurto(catDe(it))}</span>${aDecidir(it) ? '<span class="rv-peso is-dec">a decidir</span>' : ''}`;
     const n = pesoNome(it);
-    return n ? `<span class="rv-peso p-${it.peso}">${n.toLowerCase()}</span>` : '';
+    return n ? `${aClassificar(it) ? '<span class="rv-peso is-semtipo" title="Ainda não tem categoria nem distância do original">a classificar</span>' : ''}<span class="rv-peso p-${it.peso}">${n.toLowerCase()}</span>` : '';
   }
 
   // Primeira linha como texto curto; o resto vai para "Ler mais"
@@ -1409,7 +1420,7 @@
           <span class="sw sw-con">nota do tradutor</span>
           <span class="sw sw-sug">sugestão de tradução</span>
           <span class="sw sw-rel">ensinamento relacionado</span></li>
-        <li>As correções que merecem mais atenção têm uma cor por tipo: ${CATS.map(c => `<span class="sw sw-sug is-dest m-${c.k} g2">${catCurto(c.k)}</span>`).join(' ')}. Quanto mais forte a cor, mais o Ensinamento mudou: ${GRAUS.map(x => `<span class="sw sw-sug is-dest m-sentido g${x.g}">${x.nome.toLowerCase()}</span> ${x.diz}`).join(' ')} Parágrafo com um ponto do grau mais grave leva um traço escuro na margem; o que espera uma decisão sua leva um <b>?</b>. No índice, cada texto mostra a bolinha do seu pior grau e quantos pontos tem de cada tipo. As outras sugestões ficam só sublinhadas. Para ver em lista: <b>Notas</b> › <b>★ Merecem atenção</b>.</li>
+        <li>As correções que merecem mais atenção têm uma cor por tipo: ${CATS.map(c => `<span class="sw sw-sug is-dest m-${c.k} g2">${catCurto(c.k)}</span>`).join(' ')}. Quanto mais forte a cor, mais o Ensinamento mudou: ${GRAUS.map(x => `<span class="sw sw-sug is-dest m-sentido g${x.g}">${x.nome.toLowerCase()}</span> ${x.diz}`).join(' ')} Parágrafo com um ponto do grau mais grave leva um traço escuro na margem; o que espera uma decisão sua leva um <b>?</b>. A força da cor não diz se há erro, e sim a distância do original: um erro de tradução pode deixar o Ensinamento inteiro. No índice, cada texto mostra a bolinha da sua maior distância e quantos pontos tem de cada tipo. As outras sugestões ficam só sublinhadas. Para ver em lista: <b>Notas</b> › <b>★ Merecem atenção</b>.</li>
         <li>Embaixo da nota, escreva sua pergunta. Para perguntar sobre outro trecho, selecione-o e toque em <b>Perguntar</b>; a sua pergunta fica marcada em <span class="sw sw-com">cinza</span>.</li>
         <li>Eu respondo dentro da própria nota.</li>
       </ol>
@@ -1439,8 +1450,11 @@
     tag.className = 'rv-view-type t-' + kind(it) + destCls(it);
     const oq = openQuestions(it);
     const extra = oq.total ? (oq.n ? 'aguardando resposta' : 'respondida') : it.status !== 'pendente' ? it.status : '';
-    const peso = destNome(it) ? `${catCurto(catDe(it))} · ${grauNome(it).toLowerCase()}${aDecidir(it) ? ' · a decidir' : ''}` : pesoNome(it).toLowerCase();
-    tag.innerHTML = `${tipoNome(it)}${peso ? ` <span class="st">· ${peso}</span>` : ''}${extra ? ` <span class="st">· ${esc(extra)}</span>` : ''}`;
+    // Destaque: só a categoria, na cor dela; a distância do original fica no alto do texto
+    const gx = GRAUS.find(y => y.g === grauDe(it));
+    const peso = gx ? '' : (aClassificar(it) ? 'a classificar · ' : '') + pesoNome(it).toLowerCase();
+    const dest = gx ? ` <span class="rv-peso${destCls(it)}" title="${esc(CAT[catDe(it)].diz)}">${catCurto(catDe(it))}</span>${aDecidir(it) ? ' <span class="rv-peso is-dec">a decidir</span>' : ''}` : '';
+    tag.innerHTML = `${tipoNome(it)}${dest}${peso ? ` <span class="st">· ${peso}</span>` : ''}${extra ? ` <span class="st">· ${esc(extra)}</span>` : ''}`;
     setChips(CHIPS_NOTA);
     let h = '';
     if (grauDe(it) === 3 && it.muda) h += `<p class="rv-view-muda${destCls(it)}"><b>O que muda para o leitor:</b> ${esc(it.muda)}</p>`;
