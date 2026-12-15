@@ -4,7 +4,7 @@
    sugestões de tradução, conceitos e comentários.
 
    Cada obra tem o seu arquivo de anotações (ver OBRAS abaixo):
-   revisao/sugestoes.json (Shinchi) e revisao/sugestoes-<obra>.json (bunmei, divino, evangelho, sagrados1).
+   revisao/sugestoes.json (Shinchi) e revisao/sugestoes-<obra>.json (bunmei, divino, evangelho, sagrados1, sagrados2).
    As anotações ficam nesses arquivos quando a página é
    aberta pelo servidor da conferência (scripts/revisao_servidor.py,
    ou REVISAR.command). Fora dele, ficam só no navegador
@@ -78,9 +78,17 @@
       load: () => loadLivro('sagrados1', { indice: 'sagrados1_index' }),
       build: (item, info) => buildLivro(item, info, ''),
     },
-    // Volumes 2 e 3: por enquanto só a lista "De onde vem cada texto" (data/sagradosN_index.json), sem os textos
-    // nem anotações. Para pôr os textos: importar_sagrados.py, o alinhamento e uma entrada como a do volume 1.
-    sagrados2: { ja: '明主様 御教え', pt: 'Sagrados Ensinamentos, vol. 2', artigo: true, soLista: 'sagrados2_index' },
+    // Volume 2: 94 textos, no mesmo modelo do volume 1.
+    sagrados2: {
+      ja: '明主様 御教え', pt: 'Sagrados Ensinamentos, vol. 2',
+      notas: 'revisao/sugestoes-sagrados2.json',
+      artigo: true,
+      livro: true,
+      load: () => loadLivro('sagrados2', { indice: 'sagrados2_index' }),
+      build: (item, info) => buildLivro(item, info, ''),
+    },
+    // Volume 3: por enquanto só a lista "De onde vem cada texto" (data/sagrados3_index.json), sem os textos
+    // nem anotações. Para pôr os textos: importar_sagrados.py, o alinhamento e uma entrada como a do volume 2.
     sagrados3: { ja: '明主様 御教え', pt: 'Sagrados Ensinamentos, vol. 3', artigo: true, soLista: 'sagrados3_index' },
   };
   // Artigo com o japonês de S.original e o português do livro (ou a tradução nova, se o livro não o traz)
