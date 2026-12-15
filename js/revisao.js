@@ -119,6 +119,8 @@
   const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 
   const S = {
+    idxUrg: (() => { try { return !!localStorage.getItem('revisao_idx_urg'); } catch (_) { return false; } })(), // índice: mais graves primeiro
+    foco: 0,               // texto: 0 tudo, 2 só graus 3 e 2, 3 só o grau 3
     idToPart: null,
     parts: {},
     vols: [],              // [{ v, ja, pt }]
@@ -557,7 +559,7 @@
     sel.innerHTML = S.vols.map(({ v }) =>
       `<option value="${v}">${v} · ${esc(volTitleJa(v))} — ${esc(volTitlePt(v))}</option>`).join('');
     // Obra de um volume só: o seletor de volume não ajuda
-    sel.hidden = $('label[for="rvVol"]').hidden = S.vols.length < 2;
+    $('#rvVolHead').hidden = S.vols.length < 2;
     $('#rvFScope option[value="vol"]').hidden = S.vols.length < 2;
     sel.addEventListener('change', () => {
       const first = S.chapters.find(c => c.vol === Number(sel.value));
@@ -567,14 +569,25 @@
 
   function renderSide() {
     if (!S.cur) return;
+    renderGraus();
     const v = S.cur.vol;
     $('#rvVol').value = String(v);
-    const chs = S.chapters.filter(c => c.vol === v);
+    const temGraus = S.doc.itens.some(destNome);
+    const mz = {};
+    let chs = S.chapters.filter(c => c.vol === v);
+    if (temGraus) chs.forEach(c => { mz[c.cid] = matrizDo(c.cid); });
+    if (S.idxMotivo) chs = chs.filter(c => S.idxMotivo === 'dec' ? mz[c.cid].dec : mz[c.cid].cats[S.idxMotivo].n);
+    // Mais graves primeiro: pior grau, depois quantos pontos de cada grau; no empate, a ordem do livro
+    const porUrg = temGraus && S.idxUrg;
+    if (porUrg) chs = chs.map((c, i) => [c, i]).sort((a, b) => {
+      const x = mz[a[0].cid], y = mz[b[0].cid];
+      return y.urg - x.urg || y.porGrau[0] - x.porGrau[0] || y.porGrau[1] - x.porGrau[1] || y.porGrau[2] - x.porGrau[2] || (y.st > 0) - (x.st > 0) || a[1] - b[1];
+    }).map(x => x[0]);
     let grupo = null;
     const html = chs.map(c => {
       // Obra de artigos: separa pela publicação de origem
       let sep = '';
-      if (c.grupo != null && c.grupo !== grupo) { grupo = c.grupo; sep = `<div class="rv-side-sep">${esc(grupo)}</div>`; }
+      if (!porUrg && c.grupo != null && c.grupo !== grupo) { grupo = c.grupo; sep = `<div class="rv-side-sep">${esc(grupo)}</div>`; }
       const n = c.sub.topics.length;
       const notes = S.doc.itens.filter(it => it.capitulo === c.cid).reduce((k, it) => k + openQuestions(it).n, 0);
       const on = c.cid === S.cur.cid;
@@ -584,14 +597,16 @@
         chips = `<div class="rv-topics">${S.cur.ch.topics.map(t =>
           `<button class="rv-topic-chip${withNotes.has(t.num) ? ' has-notes' : ''}" data-go="t-${pad3(t.num)}" title="${esc(t.titlePt)}">${pad3(t.num)}</button>`).join('')}</div>`;
       }
-      const meta = [OBRA.artigo ? '' : `${n} tópicos`, notes ? `? ${notes} pergunta${notes > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+      const m = mz[c.cid];
+      const pol = m ? S.doc.itens.filter(it => it.capitulo === c.cid && it.tipo === 'sugestao' && it.status === 'pendente' && it.peso === 'polimento' && !destNome(it)).length : 0;
+      const meta = [OBRA.artigo ? '' : `${n} tópicos`, m && m.st ? `${m.st} a classificar` : '', pol ? `${pol} de polimento` : '', notes ? `? ${notes} pergunta${notes > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
       return `${sep}<button class="rv-chap${on ? ' is-on' : ''}" data-cid="${c.cid}">
-          <span class="rv-chap-ja">${esc(c.sub.label_ja || '')}</span>
+          ${m ? urgHtml(m) : ''}<span class="rv-chap-ja">${esc(c.sub.label_ja || '')}</span>
           <span class="rv-chap-pt">${OBRA.artigo && !c.fora ? `<span class="rv-chap-n">${c.k + 1}.</span> ` : ''}${esc(c.sub.title_pt || c.cid)}${c.fora ? ' <span class="rv-fora-tag">fora do original</span>' : ''}${c.nova ? ' <span class="rv-nova-tag">tradução nova</span>' : ''}${c.pulados ? ` <span class="rv-nova-tag" title="Parágrafos do original que o livro não traz">${c.pulados} fora do livro</span>` : ''}</span>
-          ${meta ? `<span class="rv-chap-meta">${meta}</span>` : ''}
+          ${meta ? `<span class="rv-chap-meta">${meta}</span>` : ''}${m ? grausIndice(m) : ''}
         </button>${chips}`;
     }).join('');
-    $('#rvChapters').innerHTML = html;
+    $('#rvChapters').innerHTML = legendaIndice() + (html || '<p class="rv-empty">Nenhum texto com esse tipo.</p>');
   }
 
   async function openChapter(cid, hash) {
@@ -628,16 +643,17 @@
   function renderWhere() {
     const c = S.cur;
     const i = S.chapters.findIndex(x => x.cid === c.cid);
-    $('#rvWhere').innerHTML = OBRA.artigo
-      ? `${esc(OBRA.pt)} · ${numCap(S.chapters[i])} · <b>${esc(c.sub.title_pt || '')}</b>`
-      : `Vol. ${c.vol} · ${esc(volTitlePt(c.vol))} · <b>${esc(c.sub.title_pt || '')}</b>`;
+    // O nome da obra fica só à esquerda (rvBrand); no centro, a posição em cima e o título embaixo, que abre o índice
+    const meta = OBRA.artigo ? numCap(S.chapters[i]) : `Vol. ${c.vol} · ${esc(volTitlePt(c.vol))}`;
+    $('#rvWhereMeta').innerHTML = meta;
+    $('#rvWhereTitle').textContent = c.sub.title_pt || '';
     $('#rvPrev').disabled = i <= 0;
     $('#rvNext').disabled = i >= S.chapters.length - 1;
     document.title = `${c.sub.title_pt || c.cid} — Conferência`;
   }
 
-  // "12/56" nos capítulos do original; "à parte" nos que entram fora da numeração
-  function numCap(c) { return !c || c.fora ? 'à parte' : `${c.k + 1}/${S.numerados || S.chapters.length}`; }
+  // "12 de 56" nos capítulos do original; "fora da numeração" nos que entram à parte
+  function numCap(c) { return !c || c.fora ? 'fora da numeração' : `${c.k + 1} de ${S.numerados || S.chapters.length}`; }
 
   function stepChapter(d) {
     if (!S.cur) return;
@@ -742,7 +758,7 @@
         <h1>${esc(sub.title_pt || '')}</h1>
         <div class="meta">${meta.filter(Boolean).join(' · ')}</div>
       </header>`;
-    html += fontesHtml(cid) + origemHtml(cid, info.fora);
+    html += '<div class="rv-graus" id="rvGraus" hidden></div>' + fontesHtml(cid) + origemHtml(cid, info.fora);
     if (ch.ressalva) {
       html += `<p class="rv-fora-aviso"><b>Capítulo fora do original.</b> ${esc(ch.ressalva)}</p>`;
     }
@@ -889,7 +905,7 @@
       S.found.set(it.id, true);
       wrapRange(el, at[0], at[1], () => {
         const m = document.createElement('mark');
-        m.className = `rv-mk rv-mk-${kind(it)}${it.status !== 'pendente' ? ' is-closed' : ''}`;
+        m.className = `rv-mk rv-mk-${kind(it)}${destCls(it)}${it.status !== 'pendente' ? ' is-closed' : ''}`;
         m.dataset.id = it.id;
         m.title = itemTooltip(it);
         return m;
@@ -902,7 +918,7 @@
       S.found.set(it.id + '#par', true);
       wrapRange(el, at[0], at[1], () => {
         const m = document.createElement('mark');
-        m.className = `rv-mk rv-mk-${kind(it)} is-par${it.status !== 'pendente' ? ' is-closed' : ''}`;
+        m.className = `rv-mk rv-mk-${kind(it)}${destCls(it)} is-par${it.status !== 'pendente' ? ' is-closed' : ''}`;
         m.dataset.id = it.id;
         m.title = itemTooltip(it);
         return m;
@@ -992,7 +1008,7 @@
     }
     const st = oq.total ? `<span class="rv-mcard-q${oq.n ? '' : ' is-ok'}">${oq.n ? '? aguardando resposta' : '✓ respondida'}</span>`
       : it.status !== 'pendente' ? `<span class="rv-mcard-st">${esc(it.status)}</span>` : '';
-    return `<div class="rv-mcard t-${kind(it)}${it.status !== 'pendente' ? ' is-closed' : ''}" data-id="${esc(it.id)}" tabindex="0">
+    return `<div class="rv-mcard t-${kind(it)}${destCls(it)}${it.status !== 'pendente' ? ' is-closed' : ''}" data-id="${esc(it.id)}" tabindex="0">
         <div class="rv-mcard-type">${tipoNome(it)}${pesoTag(it)}${st}</div>${body}</div>`;
   }
 
@@ -1062,7 +1078,110 @@
   // Peso da sugestão: o português diz outra coisa / falta ou sobra algo / só redação
   const PESOS = { sentido: 'Erro de sentido', perda: 'Perda', polimento: 'Polimento' };
   function pesoNome(it) { return (it.tipo === 'sugestao' && PESOS[it.peso]) || ''; }
+  // Destaque: os pontos que merecem mais atenção, escolhidos um a um (campo `destaque` = o motivo, como está nos dados).
+  // Só eles ganham a cor forte; o peso sozinho não destaca, porque há centenas de cada um.
+  const DESTAQUES = { sentido: 'Troca de sentido', traducao: 'Erro de tradução', abreviado: 'Texto abreviado', adicionado: 'Texto adicionado', suavizacao: 'Suavização', perda: 'Humor ou imagem', termo: 'Termo', decidir: 'Para decidir' };
+  function destNome(it) { return DESTAQUES[it.destaque] || ''; }
+  // Na tela, os oito motivos dos dados juntam-se em cinco categorias (a cor). "Para decidir" não é categoria:
+  // é uma marca à parte, e o ponto entra na categoria do seu peso.
+  const CATS = [
+    { k: 'sentido', nome: 'Distorção do sentido', varios: 'distorções do sentido', col: 'Sentido', diz: 'A frase parece certa, mas o leitor sai com outro Ensinamento.' },
+    { k: 'erro', nome: 'Erro de tradução', varios: 'erros de tradução', col: 'Erro', diz: 'O tradutor entendeu errado algo que se confere: sujeito, negação, número, termo.' },
+    { k: 'prof', nome: 'Perda de profundidade', varios: 'perdas de profundidade', col: 'Profund.', diz: 'O ensino chega, mas sem a força do original: suavização, humor, imagem, ditado.' },
+    { k: 'falta', nome: 'Texto faltando', varios: 'textos faltando', col: 'Falta', diz: 'O livro cortou ou resumiu o que está no original.' },
+    { k: 'acresc', nome: 'Não está no original', varios: 'fora do original', col: 'Acrésc.', diz: 'O livro pôs o que o original não diz.' },
+  ];
+  const CAT = Object.fromEntries(CATS.map(c => [c.k, c]));
+  const CAT_DE = { sentido: 'sentido', traducao: 'erro', termo: 'erro', perda: 'prof', suavizacao: 'prof', abreviado: 'falta', adicionado: 'acresc' };
+  function catDe(it) { return !destNome(it) ? '' : CAT_DE[it.destaque] || (it.peso === 'sentido' ? 'sentido' : it.peso === 'perda' ? 'prof' : 'erro'); }
+  function catCurto(k) { return CAT[k].nome.toLowerCase(); }
+  function aDecidir(it) { return !!destNome(it) && (it.destaque === 'decidir' || it.decidir === true); }
+  // A urgência é o grau (campo `grau`): com quanto de diferente o leitor fica em relação ao original. Na tela, é a força da cor.
+  const GRAUS = [
+    { g: 3, nome: 'Ensinamento alterado', diz: 'O livro ensina outra coisa, ou o centro do texto não chega ao leitor. Corrigir primeiro.' },
+    { g: 2, nome: 'Ensinamento incompleto', diz: 'A ideia geral chega, mas falta ou sobra uma parte que pesa.' },
+    { g: 1, nome: 'Ensinamento preservado', diz: 'O ensino chega inteiro; perdeu-se a força, o humor, a imagem ou um detalhe.' },
+  ];
+  function grauDe(it) { return destNome(it) ? Math.min(3, Math.max(1, Number(it.grau) || 1)) : 0; }
+  function grauNome(it) { const x = GRAUS.find(y => y.g === grauDe(it)); return x ? x.nome : ''; }
+  function destCls(it) { const g = grauDe(it); return g ? ` is-dest m-${catDe(it)} g${g}${aDecidir(it) ? ' is-decidir' : ''}` : it.tipo === 'sugestao' && it.peso ? ` s-${it.peso}` : ''; }
+  function destPend(cid) { return S.doc.itens.filter(it => it.capitulo === cid && it.status === 'pendente' && grauDe(it)); }
+  // Contagem por grau de um texto, do mais grave ao menos; só o que ainda está pendente
+  function grausDo(cid) {
+    const its = destPend(cid);
+    return GRAUS.map(x => {
+      const desse = its.filter(it => grauDe(it) === x.g);
+      const motivos = CATS.map(c => [c.k, desse.filter(it => catDe(it) === c.k).length]).filter(m => m[1]);
+      return [x, desse.length, motivos];
+    }).filter(x => x[1]);
+  }
+  // O mesmo para o índice: por categoria, quantos pontos e o pior grau; `urg` é o pior grau do texto
+  function matrizDo(cid) {
+    const its = destPend(cid);
+    const cats = {};
+    CATS.forEach(c => { const d = its.filter(it => catDe(it) === c.k); cats[c.k] = { n: d.length, g: Math.max(0, ...d.map(grauDe)) }; });
+    const porGrau = [3, 2, 1].map(g => its.filter(it => grauDe(it) === g).length);
+    return { cats, dec: its.filter(aDecidir).length, urg: Math.max(0, ...its.map(grauDe)), porGrau, total: its.length, st: semTipo(cid) };
+  }
+  function motivoConta(k, n) { return n > 1 ? `${n} ${CAT[k].varios}` : catCurto(k); }
+  // As de sentido e de perda que ainda não têm tipo nem grau
+  function semTipo(cid) {
+    if (!S.doc.itens.some(destNome)) return 0;
+    return S.doc.itens.filter(it => (!cid || it.capitulo === cid) && it.tipo === 'sugestao' && it.status === 'pendente' && !destNome(it) && it.peso !== 'polimento').length;
+  }
+  // Resumo no alto do texto, por grau. Cada etiqueta leva ao ponto seguinte daquele tipo
+  function renderGraus() {
+    const box = $('#rvGraus');
+    if (!box || !S.cur) return;
+    document.body.classList.toggle('tem-graus', S.doc.itens.some(destNome));
+    const gs = grausDo(S.cur.cid);
+    const st = semTipo(S.cur.cid);
+    const dec = destPend(S.cur.cid).filter(aDecidir).length;
+    box.hidden = !gs.length && !st;
+    // Ver só os mais graves: vale enquanto o texto tiver pontos desses graus
+    const max = gs.length ? gs[0][0].g : 0;
+    if (S.foco > max || (S.foco === 2 && max < 2)) S.foco = 0;
+    document.body.dataset.foco = String(S.foco);
+    const foco = max >= 2 ? `<span class="rv-foco"><span>Mostrar</span>${[[0, 'tudo'], [2, 'alterado e incompleto'], [3, 'só alterado']].filter(x => x[0] <= max).map(([f, t]) =>
+      `<button type="button" data-foco="${f}" class="${S.foco === f ? 'is-on' : ''}" aria-pressed="${S.foco === f}">${t}</button>`).join('')}</span>` : '';
+    box.innerHTML = gs.map(([x, , motivos]) => `<span class="rv-graus-g"><span class="rv-graus-t" title="${esc(x.diz)}"><i class="rv-urg u${x.g}"></i>${x.nome}</span>${motivos.map(([k, n]) =>
+      `<button type="button" class="rv-grau-b is-dest m-${k} g${x.g}" data-grau="${x.g}" data-motivo="${k}" title="${esc(CAT[k].diz)} Toque para ir ao próximo.">${motivoConta(k, n)}</button>`).join('')}</span>`).join('')
+      + (dec ? `<button type="button" class="rv-grau-b is-dec" data-dec title="Pontos que esperam uma decisão sua. Toque para ir ao próximo.">${dec} a decidir</button>` : '')
+      + (st ? `<button type="button" class="rv-grau-b is-semtipo" data-semtipo title="Correções que ainda não têm tipo nem cor. Toque para ir à próxima.">${st} a classificar</button>` : '') + foco;
+  }
+  function irPonto(sel) {
+    const ids = [...new Set($$('#rvContent mark' + sel).map(m => m.dataset.id))];
+    if (!ids.length) return;
+    setCurCard(ids[(ids.indexOf(S.curCard) + 1) % ids.length], true);
+  }
+  // No índice: a bolinha é a urgência do texto (o pior grau); depois, cinco colunas fixas, uma por categoria,
+  // com o número de pontos e a força da cor do pior grau daquela categoria; a última coluna é o que espera decisão.
+  // Sem destaque mas com correções de sentido ou de perda ainda sem tipo: bolinha tracejada. Sem bolinha = nada de peso.
+  function urgHtml(m) {
+    const x = GRAUS.find(y => y.g === m.urg);
+    return x ? `<i class="rv-urg u${m.urg}" title="${x.nome}"></i>` : m.st ? '<i class="rv-urg ust" title="Ainda a classificar"></i>' : '<i class="rv-urg u0"></i>';
+  }
+  function grausIndice(m) {
+    return `<span class="rv-cols">${CATS.map(c => { const x = m.cats[c.k]; return x.n ? `<b class="rv-col is-dest m-${c.k} g${x.g}">${x.n}</b>` : '<span class="rv-col">·</span>'; }).join('')}${m.dec ? `<b class="rv-col is-dec">${m.dec}</b>` : '<span class="rv-col">·</span>'}</span>`;
+  }
+  // Cabeçalho das colunas, com o total da obra; tocar numa coluna mostra só os textos que a têm
+  function legendaIndice() {
+    const its = S.doc.itens.filter(it => it.status === 'pendente' && destNome(it));
+    if (!its.length) return '';
+    const st = semTipo();
+    const head = (k, nome, col, n, diz, cls) => `<button type="button" class="rv-leg-b ${cls}${S.idxMotivo === k ? ' is-on' : ''}" data-leg="${k}" aria-pressed="${S.idxMotivo === k}" title="${esc(diz)} Toque para ver só os textos com esse tipo.">
+        <i></i><span class="rv-leg-n">${nome}</span><span class="rv-leg-c">${col}</span><b>${n}</b></button>`;
+    return `<div class="rv-graus-leg">
+      <div class="rv-leg-top">
+        <span class="rv-leg-f">${GRAUS.map(x => `<span title="${esc(x.diz)}"><i class="rv-urg u${x.g}"></i>${x.nome.toLowerCase()}</span>`).join('')}<span title="O texto tem correções de sentido ou de perda que ainda não receberam tipo nem grau"><i class="rv-urg ust"></i>ainda a classificar</span><span title="Só polimento ou notas">sem bolinha: nada de peso</span></span>
+        <button type="button" class="rv-leg-ord${S.idxUrg ? ' is-on' : ''}" data-ord aria-pressed="${!!S.idxUrg}" title="Põe no alto os textos em que o Ensinamento mais mudou">${S.idxUrg ? '✓ ' : ''}Mais graves primeiro</button>
+      </div>
+      <div class="rv-leg-cols"><span class="rv-leg-esq">${st ? `${st} correções de sentido e de perda ainda sem classificar` : ''}</span><span class="rv-cols">${CATS.map(c =>
+        head(c.k, c.nome, c.col, its.filter(it => catDe(it) === c.k).length, c.diz, `is-dest m-${c.k} g3`)).join('')}${
+        head('dec', 'A decidir', 'Decidir', its.filter(aDecidir).length, 'Pontos que esperam uma decisão sua.', 'is-dec')}</span></div></div>`;
+  }
   function pesoTag(it) {
+    if (destNome(it)) return `<span class="rv-peso${destCls(it)}" title="${esc(DESTAQUES[it.destaque])}">${catCurto(catDe(it))}</span><span class="rv-peso">${grauNome(it).toLowerCase()}</span>${aDecidir(it) ? '<span class="rv-peso is-dec">a decidir</span>' : ''}`;
     const n = pesoNome(it);
     return n ? `<span class="rv-peso p-${it.peso}">${n.toLowerCase()}</span>` : '';
   }
@@ -1290,6 +1409,7 @@
           <span class="sw sw-con">nota do tradutor</span>
           <span class="sw sw-sug">sugestão de tradução</span>
           <span class="sw sw-rel">ensinamento relacionado</span></li>
+        <li>As correções que merecem mais atenção têm uma cor por tipo: ${CATS.map(c => `<span class="sw sw-sug is-dest m-${c.k} g2">${catCurto(c.k)}</span>`).join(' ')}. Quanto mais forte a cor, mais o Ensinamento mudou: ${GRAUS.map(x => `<span class="sw sw-sug is-dest m-sentido g${x.g}">${x.nome.toLowerCase()}</span> ${x.diz}`).join(' ')} Parágrafo com um ponto do grau mais grave leva um traço escuro na margem; o que espera uma decisão sua leva um <b>?</b>. No índice, cada texto mostra a bolinha do seu pior grau e quantos pontos tem de cada tipo. As outras sugestões ficam só sublinhadas. Para ver em lista: <b>Notas</b> › <b>★ Merecem atenção</b>.</li>
         <li>Embaixo da nota, escreva sua pergunta. Para perguntar sobre outro trecho, selecione-o e toque em <b>Perguntar</b>; a sua pergunta fica marcada em <span class="sw sw-com">cinza</span>.</li>
         <li>Eu respondo dentro da própria nota.</li>
       </ol>
@@ -1316,13 +1436,14 @@
   // Leitura: o que a anotação diz, sem campos de edição
   function renderView(it) {
     const tag = $('#rvViewType');
-    tag.className = 'rv-view-type t-' + kind(it);
+    tag.className = 'rv-view-type t-' + kind(it) + destCls(it);
     const oq = openQuestions(it);
     const extra = oq.total ? (oq.n ? 'aguardando resposta' : 'respondida') : it.status !== 'pendente' ? it.status : '';
-    const peso = pesoNome(it).toLowerCase();
+    const peso = destNome(it) ? `${catCurto(catDe(it))} · ${grauNome(it).toLowerCase()}${aDecidir(it) ? ' · a decidir' : ''}` : pesoNome(it).toLowerCase();
     tag.innerHTML = `${tipoNome(it)}${peso ? ` <span class="st">· ${peso}</span>` : ''}${extra ? ` <span class="st">· ${esc(extra)}</span>` : ''}`;
     setChips(CHIPS_NOTA);
     let h = '';
+    if (grauDe(it) === 3 && it.muda) h += `<p class="rv-view-muda${destCls(it)}"><b>O que muda para o leitor:</b> ${esc(it.muda)}</p>`;
     if (it.par && it.par.trecho) {
       h += `<p class="rv-view-par">No ${it.par.lado === 'ja' ? 'japonês' : 'português'}: <q${it.par.lado === 'ja' ? ' lang="ja"' : ''}>${esc(it.par.trecho)}</q></p>`;
     }
@@ -1464,11 +1585,20 @@
     if (Math.abs(d) > 1) window.scrollBy(0, d);
   }
 
-  // Índice (gaveta) e faixa de notas da margem
+  // Índice (lista suspensa sob o título) e faixa de notas da margem
+  function placeSide() {
+    const side = $('#rvSide'), r = $('#rvMenuBtn').getBoundingClientRect(), w = side.offsetWidth;
+    side.style.left = Math.max(12, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 12)) + 'px';
+  }
+  addEventListener('resize', () => { if (document.body.classList.contains('side-open')) placeSide(); });
   function setSide(open) {
     document.body.classList.toggle('side-open', open);
     $('#rvMenuBtn').setAttribute('aria-expanded', String(open));
-    if (open) $('#rvChapters .rv-chap.is-on')?.scrollIntoView({ block: 'center' });
+    if (!open) return;
+    const side = $('#rvSide');
+    placeSide();
+    const on = $('#rvChapters .rv-chap.is-on');
+    if (on) side.scrollTop = on.offsetTop - side.clientHeight / 2 + on.offsetHeight / 2;
   }
   function setNotes(on, keep) {
     const apply = () => document.body.classList.toggle('notes-off', !on);
@@ -1612,12 +1742,12 @@
     syncPesoOptions(inScope);
     const show = $('#rvFShow').value;
     let its = inScope.filter(it => !show ||
-      (show === 'perg' ? openQuestions(it).total > 0 : show === 'rel' ? it.tipo === 'relacionado'
+      (show === 'perg' ? openQuestions(it).total > 0 : show === 'dest' ? !!destNome(it) : /^g[123]$/.test(show) ? grauDe(it) === Number(show[1]) : show === 'dec' ? aDecidir(it) : show.startsWith('m-') ? catDe(it) === show.slice(2) : show === 'rel' ? it.tipo === 'relacionado'
         : it.tipo === 'sugestao' && it.peso === show.slice(2)));
     its.sort((a, b) => chapOrder(a.capitulo) - chapOrder(b.capitulo) || a.topico - b.topico ||
       (a.lado === b.lado ? 0 : a.lado === 'ja' ? -1 : 1) || a.paragrafo - b.paragrafo);
     if (!its.length) {
-      list.innerHTML = `<p class="rv-empty">${show === 'perg' ? 'Nenhuma pergunta' : show === 'rel' ? 'Nenhum ensinamento relacionado' : show ? 'Nenhuma sugestão desse peso' : 'Nenhuma nota'} ${scope === 'cap' ? (OBRA.artigo ? 'neste artigo' : 'neste capítulo') : scope === 'vol' ? 'neste volume' : 'no livro'}.<br><br>
+      list.innerHTML = `<p class="rv-empty">${show === 'perg' ? 'Nenhuma pergunta' : show === 'rel' ? 'Nenhum ensinamento relacionado' : show === 'dest' || /^g[123]$/.test(show) || show.startsWith('m-') ? 'Nenhum ponto desse tipo' : show ? 'Nenhuma sugestão desse peso' : 'Nenhuma nota'} ${scope === 'cap' ? (OBRA.artigo ? 'neste artigo' : 'neste capítulo') : scope === 'vol' ? 'neste volume' : 'no livro'}.<br><br>
         Para perguntar sobre um trecho, selecione-o no texto e toque em <b>Perguntar</b>.</p>`;
       return;
     }
@@ -1639,7 +1769,7 @@
         : here && it.par && S.found.get(it.id + '#par') === false
           ? `<div class="rv-item-warn">Trecho não encontrado no ${it.par.lado === 'ja' ? 'japonês' : 'português'}: o texto mudou?</div>` : '';
       return `<button class="rv-item" data-open="${it.id}">
-          <div class="rv-item-top"><span class="rv-dot t-${kind(it)}"></span>${where}${pesoTag(it)}${qBadge(it)}<span class="rv-item-status s-${it.status}">${st}</span></div>
+          <div class="rv-item-top"><span class="rv-dot t-${kind(it)}${destCls(it)}"></span>${where}${pesoTag(it)}${qBadge(it)}<span class="rv-item-status s-${it.status}">${st}</span></div>
           <div class="rv-item-body">${body}</div>
           ${note ? `<div class="rv-item-note">${esc(note)}</div>` : ''}${lost}
         </button>`;
@@ -1656,6 +1786,22 @@
       if (!oRel) { oRel = document.createElement('option'); oRel.value = 'rel'; sel.insertBefore(oRel, sel.children[2] || null); }
       oRel.textContent = `Ensinamentos relacionados (${nRel})`;
     }
+    const ponto = sel.querySelector('option[value="perg"]');
+    const opcoes = [{ v: 'dest', t: '★ Merecem atenção', f: it => !!destNome(it) }]
+      .concat(GRAUS.map(x => ({ v: 'g' + x.g, t: '\u3000' + x.nome, f: it => grauDe(it) === x.g })))
+      .concat(CATS.map(c => ({ v: 'm-' + c.k, t: '\u3000Tipo: ' + catCurto(c.k), f: it => catDe(it) === c.k })))
+      .concat([{ v: 'dec', t: '\u3000A decidir', f: aDecidir }]);
+    opcoes.forEach(x => {
+      let op = sel.querySelector(`option[value="${x.v}"]`);
+      const ha = S.doc.itens.some(x.f);
+      if (!op) {
+        if (!ha) return;
+        op = document.createElement('option'); op.value = x.v; sel.insertBefore(op, ponto);
+      }
+      op.hidden = !ha;
+      if (!ha && sel.value === x.v) sel.value = '';
+      op.textContent = `${x.t} (${inScope.filter(x.f).length})`;
+    });
     const tem = S.doc.itens.some(it => pesoNome(it));
     Object.keys(PESOS).forEach(k => {
       let o = sel.querySelector(`option[value="p-${k}"]`);
@@ -1745,6 +1891,9 @@
     window.addEventListener('resize', placeNotes);
     if (window.ResizeObserver) new ResizeObserver(placeNotes).observe($('#rvMain'));
     $('#rvChapters').addEventListener('click', e => {
+      const leg = e.target.closest('[data-leg]');
+      if (leg) { S.idxMotivo = S.idxMotivo === leg.dataset.leg ? '' : leg.dataset.leg; renderSide(); $('#rvSide').scrollTop = 0; return; }
+      if (e.target.closest('[data-ord]')) { S.idxUrg = !S.idxUrg; try { localStorage.setItem('revisao_idx_urg', S.idxUrg ? '1' : ''); } catch (_) {} renderSide(); $('#rvSide').scrollTop = 0; return; }
       const go = e.target.closest('[data-go]');
       if (go) { goTo(go.dataset.go); setSide(false); return; }
       const b = e.target.closest('[data-cid]');
@@ -1830,6 +1979,12 @@
       }, 250);
     });
     $('#rvSelBar').addEventListener('mousedown', e => e.preventDefault()); // não perde a seleção
+    $('#rvContent').addEventListener('click', e => {
+      const f = e.target.closest('[data-foco]');
+      if (f) { S.foco = Number(f.dataset.foco); renderGraus(); return; }
+      const b = e.target.closest('[data-grau], [data-semtipo], [data-dec]');
+      if (b) irPonto(b.dataset.semtipo != null ? ':is(.s-sentido, .s-perda)' : b.dataset.dec != null ? '.is-decidir' : `.is-dest.g${b.dataset.grau}.m-${b.dataset.motivo}`);
+    });
     $('#rvSelBar').addEventListener('click', e => {
       const b = e.target.closest('[data-act]');
       if (!b || !S.sel) return;
