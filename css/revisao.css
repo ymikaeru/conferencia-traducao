@@ -374,6 +374,19 @@ body.swapped .rv-cell-pt { order: 1; border-left: 0; }
   background: var(--warn-bg);
 }
 
+/* O livro mudou o trecho de lugar: aviso no espaço em branco ao lado do japonês */
+.rv-movido {
+  margin-top: 14px; padding: 9px 12px; border: 1px dashed var(--border); border-radius: 10px;
+  font-family: 'Outfit', sans-serif; font-size: 12.5px; line-height: 1.45; color: var(--text-muted); background: var(--surface-alt);
+}
+.rv-movido button {
+  margin-left: 4px; padding: 2px 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; white-space: nowrap;
+}
+.rv-movido button:hover { border-color: var(--accent); }
+.rv-row.is-flash .rv-cell-pt { animation: rv-flash 1.8s ease; }
+@keyframes rv-flash { 0%, 60% { background: var(--accent-soft); } 100% { background: transparent; } }
+
 .rv-row.is-q .rv-cell { background: var(--q-bg); }
 .rv-row.is-q .rv-gutter { box-shadow: inset 3px 0 0 var(--q-line); }
 .rv-row.is-note .rv-text { font-size: calc(var(--rv-font) * .84) !important; color: var(--text-muted); }
@@ -821,24 +834,10 @@ body.is-connect .rv-tools { visibility: hidden; }
   body.notes-off .rv-row-notes { grid-column: 2 / -1; }
   body.notes-off :is(.rv-panel, .rv-pop.is-dock) { left: auto; width: clamp(340px, 30vw, 460px); }
 
-  /* Com a faixa recolhida, a nota abre logo abaixo do parágrafo: empurra o que vem depois, não cobre nada */
-  .rv-pop.is-inline {
-    position: static; width: auto; z-index: auto;
-    border: 0; border-top: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 0;
-    box-shadow: none; background: var(--surface-alt); padding: 16px 22px 18px 53px;
-  }
-  .rv-pop.is-inline > form { max-width: 1239px; margin: 0 auto; }
-  /* Lendo: a nota à esquerda e o campo de pergunta à direita, para ocupar pouca altura */
-  .rv-pop.is-inline.is-view > form { display: grid; grid-template-columns: minmax(0, 1fr) 320px; column-gap: 28px; align-items: start; }
-  .rv-pop.is-inline.is-view > form > * { grid-column: 1; }
-  .rv-pop.is-inline.is-view .rv-pop-head { grid-column: 1 / -1; }
-  .rv-pop.is-inline.is-view .rv-ask {
-    grid-column: 2; grid-row: 2 / span 3; margin: 10px 0 0;
-    border-top: 0; padding: 0 0 0 22px; border-left: 1px solid var(--border);
-  }
-  .rv-pop.is-inline.is-view .rv-pop-foot { grid-column: 2; margin-top: 8px; }
-  .rv-pop.is-inline.is-view .rv-view { max-height: min(46vh, 420px); margin-bottom: 0; }
-  .rv-pop.is-inline.is-view .rv-pop-nav { display: inline-flex; }
+  /* Com a faixa recolhida, a nota abre em janela ao lado do trecho, sempre à vista */
+  .rv-pop.is-float { width: min(520px, calc(100vw - 24px)); box-shadow: 0 14px 44px rgba(0, 0, 0, .22); }
+  .rv-pop.is-float.is-view .rv-view { max-height: min(46vh, 420px); }
+  .rv-pop.is-float.is-view .rv-pop-nav { display: inline-flex; }
   .rv-cell-notes {
     display: flex; flex-direction: column; gap: 8px; min-width: 0;
     padding: 10px 12px; border-left: 1px solid var(--border);

@@ -938,9 +938,39 @@
     if (!S.cur || !S.cur.ch) return;
     S.found.clear();
     $$('#rvContent .rv-text').forEach(el => decorate(el));
+    renderMovidos();
     renderRowNotes();
     renderMargin();
     updateTopicCounts();
+  }
+
+  // O livro mudou um trecho de lugar: o japonês fica ao lado de um espaço em branco e parece não ter tradução.
+  // Onde duas ou mais anotações marcam o japonês de uma linha e o português de outra, a linha ganha um aviso com atalho.
+  function renderMovidos() {
+    $$('#rvContent .rv-movido').forEach(x => x.parentNode.removeChild(x));
+    if (!OBRA.livro) return;
+    const rows = $$('#rvContent .rv-row');
+    const byId = new Map(S.doc.itens.map(it => [it.id, it]));
+    rows.forEach((row, ri) => {
+      const alvo = new Map();
+      new Set($$('.rv-cell-ja mark.rv-mk', row).map(m => m.dataset.id)).forEach(id => {
+        const it = byId.get(id);
+        if (!it || it.status === 'recusada') return;
+        const pp = it.lado === 'pt' ? it.paragrafo : it.par && it.par.lado === 'pt' ? it.par.paragrafo : null;
+        if (pp == null || pp < 0) return;
+        const el = $(`#rvContent .rv-text[data-side="pt"][data-t="${it.topico}"][data-p="${pp}"]`);
+        const r2 = el && el.closest('.rv-row');
+        if (r2 && r2 !== row) alvo.set(r2, (alvo.get(r2) || 0) + 1);
+      });
+      const cell = $('.rv-cell-pt', row);
+      [...alvo].filter(([, n]) => n >= 2).forEach(([r2, n]) => {
+        const acima = rows.indexOf(r2) < ri;
+        const d = document.createElement('div');
+        d.className = 'rv-movido';
+        d.innerHTML = `<span>O livro traduziu parte deste trecho em outro parágrafo, mais ${acima ? 'acima' : 'abaixo'} (${n} anotações ligam os dois).</span> <button type="button" data-ir="${r2.id}">Ver o parágrafo ${acima ? '↑' : '↓'}</button>`;
+        cell.appendChild(d);
+      });
+    });
   }
 
   function renderRowNotes() {
@@ -1088,8 +1118,8 @@
   // Na tela, os oito motivos dos dados juntam-se em cinco categorias (a cor). "Para decidir" não é categoria:
   // é uma marca à parte, e o ponto entra na categoria do seu peso.
   const CATS = [
-    { k: 'sentido', nome: 'Distorção do sentido', varios: 'distorções do sentido', col: 'Sentido', diz: 'A frase parece certa, mas o leitor sai com outro Ensinamento.' },
-    { k: 'erro', nome: 'Erro de tradução', varios: 'erros de tradução', col: 'Erro', diz: 'O tradutor entendeu errado algo que se confere: sujeito, negação, número, termo.' },
+    { k: 'sentido', nome: 'Distorção do sentido', varios: 'distorções do sentido', col: 'Sentido', diz: 'A frase inteira afirma outra coisa: outro sujeito, outra causa, o contrário, ou uma regra que mudou de alcance.' },
+    { k: 'erro', nome: 'Erro de tradução', varios: 'erros de tradução', col: 'Erro', diz: 'Uma palavra, um termo ou um fato foi traduzido errado: nome próprio, número, parte do corpo, expressão lida ao pé da letra.' },
     { k: 'prof', nome: 'Perda de profundidade', varios: 'perdas de profundidade', col: 'Profund.', diz: 'O ensino chega, mas sem a força do original: suavização, humor, imagem, ditado.' },
     { k: 'falta', nome: 'Texto faltando', varios: 'textos faltando', col: 'Falta', diz: 'O livro cortou ou resumiu o que está no original.' },
     { k: 'acresc', nome: 'Não está no original', varios: 'fora do original', col: 'Acrésc.', diz: 'O livro pôs o que o original não diz.' },
@@ -1508,25 +1538,32 @@
     const sheet = matchMedia('(pointer: coarse)').matches;
     pop.classList.toggle('is-sheet', sheet);
     // Desktop: a nota ocupa a faixa de notas, à direita (css .rv-pop.is-dock); o texto fica à vista.
-    // Com a faixa recolhida, abre logo abaixo do parágrafo (.is-inline): nada cobre o texto.
+    // Com a faixa recolhida, abre em janela ao lado do trecho (.is-float): fica sempre à vista, mesmo em parágrafo longo.
     const wide = !sheet && matchMedia('(min-width: 1000px)').matches;
-    const row = wide && document.body.classList.contains('notes-off') ? formRow() : null;
-    const dock = wide && !row;
-    pop.classList.toggle('is-inline', !!row);
+    const float = wide && document.body.classList.contains('notes-off');
+    const dock = wide && !float;
+    pop.classList.toggle('is-inline', false);
+    pop.classList.toggle('is-float', float);
     pop.classList.toggle('is-dock', dock);
-    if (row) row.after(pop); else parkPop();
+    parkPop();
     if (dock) placeNotes();
-    if (dock || row) syncPopNav();
-    if (sheet || dock || row) {
-      pop.style.left = ''; pop.style.top = '';
-      if (row) {
-        // Traz a nota para a tela sem tirar o parágrafo de vista: rola só até onde ele ainda aparece inteiro
-        const over = pop.getBoundingClientRect().bottom - (innerHeight - 12);
-        const room = row.getBoundingClientRect().top - 104;
-        const d = Math.min(over, room);
-        if (d > 1) window.scrollBy({ top: d, behavior: 'smooth' });
+    if (dock || float) syncPopNav();
+    if (sheet || dock) { pop.style.left = ''; pop.style.top = ''; return; }
+    if (float) {
+      // A janela abre na coluna do outro idioma, na altura do trecho clicado: nunca cobre onde se clicou nem rola a página
+      const foc = $$('#rvContent mark.rv-mk.is-focus').filter(m => m.getClientRects().length);
+      const mk = S.clickMark && foc.includes(S.clickMark) ? S.clickMark : foc[0];
+      const tx = mk && mk.closest('.rv-text');
+      if (tx) {
+        const rs = foc.filter(m => m.closest('.rv-text') === tx).flatMap(m => [...m.getClientRects()]);
+        const c = tx.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+        const esq = c.left + c.width / 2 > innerWidth / 2;   // o trecho está na coluna da direita: a janela vai para a esquerda
+        const left = Math.max(12, Math.min(esq ? c.left - w - 28 : c.right + 28, innerWidth - w - 12));
+        const top = Math.max(104, Math.min(Math.min(...rs.map(r => r.top)) - 8, innerHeight - h - 10));
+        pop.style.left = (left + scrollX) + 'px';
+        pop.style.top = (top + scrollY) + 'px';
+        return;
       }
-      return;
     }
     const w = pop.offsetWidth, h = pop.offsetHeight;
     let left = Math.max(12, Math.min(rect.left, innerWidth - w - 12));
@@ -1563,7 +1600,7 @@
   function noteCards() { return $$('#rvContent .rv-mcard'); }
   function docked() {
     const pop = $('#rvPop');
-    return !pop.hidden && pop.classList.contains('is-view') && (pop.classList.contains('is-dock') || pop.classList.contains('is-inline'));
+    return !pop.hidden && pop.classList.contains('is-view') && (pop.classList.contains('is-dock') || pop.classList.contains('is-float'));
   }
   function stepNote(d) {
     if (!docked() || !S.form || !S.form.item) return false;
@@ -1571,8 +1608,12 @@
     const cs = noteCards(), i = cs.findIndex(c => c.dataset.id === S.form.item.id);
     const nx = i < 0 ? null : cs[i + d];
     if (!nx) return i >= 0;
+    // Em janela: leva o trecho ao meio da tela antes de abrir, para a janela nascer ao lado dele
+    const fl = $('#rvPop').classList.contains('is-float');
+    const mk = fl && $(`#rvContent mark[data-id="${CSS.escape(nx.dataset.id)}"]`);
+    if (mk) mk.scrollIntoView({ block: 'center' });
     editItem(nx.dataset.id, nx);
-    setCurCard(nx.dataset.id, true);
+    setCurCard(nx.dataset.id, !mk);
     return true;
   }
   function syncPopNav() {
@@ -1727,6 +1768,7 @@
     const it = S.doc.itens.find(x => x.id === id);
     if (!it) return;
     const rect = (anchorEl || document.body).getBoundingClientRect();
+    S.clickMark = anchorEl && anchorEl.matches && anchorEl.matches('mark.rv-mk') ? anchorEl : null;
     $$('mark.rv-mk.is-focus').forEach(m => m.classList.remove('is-focus'));
     $$(`mark.rv-mk[data-id="${id}"]`).forEach(m => m.classList.add('is-focus'));
     openForm({ item: it, rect, view: true });
@@ -1756,7 +1798,7 @@
     syncPesoOptions(inScope);
     const show = $('#rvFShow').value;
     let its = inScope.filter(it => !show ||
-      (show === 'perg' ? openQuestions(it).total > 0 : show === 'dest' ? !!destNome(it) : /^g[123]$/.test(show) ? grauDe(it) === Number(show[1]) : show === 'dec' ? aDecidir(it) : show.startsWith('m-') ? catDe(it) === show.slice(2) : show === 'rel' ? it.tipo === 'relacionado'
+      (show === 'perg' ? openQuestions(it).total > 0 : show === 'dest' ? grauDe(it) >= 2 : /^g[123]$/.test(show) ? grauDe(it) === Number(show[1]) : show === 'dec' ? aDecidir(it) : show.startsWith('m-') ? catDe(it) === show.slice(2) : show === 'rel' ? it.tipo === 'relacionado'
         : it.tipo === 'sugestao' && it.peso === show.slice(2)));
     its.sort((a, b) => chapOrder(a.capitulo) - chapOrder(b.capitulo) || a.topico - b.topico ||
       (a.lado === b.lado ? 0 : a.lado === 'ja' ? -1 : 1) || a.paragrafo - b.paragrafo);
@@ -1801,7 +1843,7 @@
       oRel.textContent = `Ensinamentos relacionados (${nRel})`;
     }
     const ponto = sel.querySelector('option[value="perg"]');
-    const opcoes = [{ v: 'dest', t: '★ Merecem atenção', f: it => !!destNome(it) }]
+    const opcoes = [{ v: 'dest', t: '★ Merecem atenção (distância média e grande)', f: it => grauDe(it) >= 2 }]
       .concat(GRAUS.map(x => ({ v: 'g' + x.g, t: '\u3000' + x.nome, f: it => grauDe(it) === x.g })))
       .concat(CATS.map(c => ({ v: 'm-' + c.k, t: '\u3000Tipo: ' + catCurto(c.k), f: it => catDe(it) === c.k })))
       .concat([{ v: 'dec', t: '\u3000A decidir', f: aDecidir }]);
@@ -1961,6 +2003,12 @@
       }
       const card = e.target.closest('.rv-mcard');
       if (card) { setCurCard(card.dataset.id, false); editItem(card.dataset.id, card); return; }
+      const ir = e.target.closest('[data-ir]');
+      if (ir) {
+        const r2 = document.getElementById(ir.dataset.ir);
+        if (r2) { r2.scrollIntoView({ block: 'center', behavior: 'smooth' }); r2.classList.add('is-flash'); setTimeout(() => r2.classList.toggle('is-flash', false), 1800); }
+        return;
+      }
       const chip = e.target.closest('.rv-row-note');
       if (chip) { editItem(chip.dataset.id, chip); return; }
       const mk = e.target.closest('mark.rv-mk');
