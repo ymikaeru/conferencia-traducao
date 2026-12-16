@@ -2164,7 +2164,8 @@
     menu.innerHTML = '<div class="rv-brand-menu-label">Obra</div>' +
       OBRAS_LISTA.map(([id, o]) => `<button role="menuitemradio" aria-checked="${id === OBRA_ID}" data-obra="${id}"${id === OBRA_ID ? ' class="is-on"' : ''}>
         <span class="ja" lang="ja">${esc(o.ja)}</span><span class="pt">${esc(o.pt)}</span></button>`).join('') +
-      (CFG.github ? '' : '<hr><a role="menuitem" href="index.html">← Voltar ao Zenshu</a>');
+      '<hr><a role="menuitem" href="decisoes.html">Pontos a decidir</a>' +
+      (CFG.github ? '' : '<a role="menuitem" href="index.html">← Voltar ao Zenshu</a>');
     const setMenu = open => { menu.hidden = !open; brand.setAttribute('aria-expanded', String(open)); };
     brand.addEventListener('click', e => { e.stopPropagation(); setMenu(menu.hidden); });
     menu.addEventListener('click', e => { const b = e.target.closest('[data-obra]'); if (b) { setMenu(false); goObra(b.dataset.obra); } });

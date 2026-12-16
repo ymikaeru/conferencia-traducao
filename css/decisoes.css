@@ -1,0 +1,91 @@
+/* Pontos a decidir (decisoes.html). Cores e letras vêm de revisao.css. */
+body.dc { margin: 0; background: var(--bg-color); color: var(--text-main); font-family: var(--font-ui); }
+.dc-top {
+  position: sticky; top: 0; z-index: 10; height: var(--top-h); padding: 0 24px; box-sizing: border-box;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 20px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.dc-volta { color: var(--text-muted); text-decoration: none; font-size: 14px; }
+.dc-volta:hover { color: var(--accent); }
+.dc-titulo { text-align: center; line-height: 1.25; font-size: 15px; }
+.dc-titulo b { font-weight: 600; }
+.dc-titulo span { display: block; font-size: 13px; color: var(--text-muted); }
+.dc-estado { display: flex; justify-content: flex-end; align-items: center; gap: 14px; font-size: 13px; color: var(--text-muted); }
+.dc-salvo.is-erro { color: var(--warn-line); }
+
+.dc-corpo { display: grid; grid-template-columns: 340px minmax(0, 1fr); }
+.dc-corpo[hidden] { display: none; }
+.dc-lista {
+  position: sticky; top: var(--top-h); height: calc(100vh - var(--top-h)); overflow-y: auto; box-sizing: border-box;
+  padding: 20px 12px 40px; border-right: 1px solid var(--border); scrollbar-width: thin;
+}
+.dc-anda { padding: 0 12px 16px; font-size: 14px; }
+.dc-anda progress { display: block; width: 100%; height: 6px; margin-top: 8px; accent-color: var(--q-line); }
+.dc-lista h2 { margin: 18px 12px 6px; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.dc-item {
+  display: grid; grid-template-columns: 24px 1fr; gap: 10px; width: 100%; padding: 8px 12px; border: 0;
+  border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; font-size: 14px; line-height: 1.35; text-align: left; cursor: pointer;
+}
+.dc-item:hover { background: var(--hover-bg); }
+.dc-item[aria-current="true"] { background: var(--accent-soft); }
+.dc-marca {
+  width: 22px; height: 22px; box-sizing: border-box; display: grid; place-items: center; border-radius: 50%;
+  border: 1.5px solid var(--border); font-size: 12px; font-weight: 600;
+}
+.dc-marca.is-ok { background: var(--q-line); border-color: var(--q-line); color: var(--surface); }
+.dc-marca.is-duvida { border-color: var(--accent); color: var(--accent); }
+.dc-resumo-btn { margin-top: 16px; }
+
+.dc-ponto { max-width: 860px; width: 100%; box-sizing: border-box; margin: 0 auto; padding: 36px 40px 80px; outline: none; }
+.dc-onde { display: flex; justify-content: space-between; gap: 20px; font-size: 14px; color: var(--text-muted); }
+.dc-onde a { color: var(--accent); white-space: nowrap; }
+.dc-ponto h1 { margin: 10px 0 24px; font-family: var(--font-serif); font-size: 32px; line-height: 1.2; font-weight: 600; text-wrap: balance; }
+.dc-par { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; padding: 20px 0; border-block: 1px solid var(--border); }
+.dc-par h2, .dc-porque h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.dc-par p { margin: 0; font-family: var(--font-serif); font-size: 19px; line-height: 1.5; }
+.dc-par .ja { font-family: var(--font-ja); font-size: 17px; line-height: 1.8; }
+.dc-par .letra { margin-top: 10px; font-size: 17px; color: var(--text-muted); }
+
+.dc-ops { margin: 28px 0 0; padding: 0; border: 0; }
+.dc-ops legend { padding: 0; margin-bottom: 12px; font-size: 15px; font-weight: 600; }
+.dc-op {
+  display: grid; grid-template-columns: 22px 1fr; gap: 14px; padding: 15px 18px; margin-bottom: 10px; cursor: pointer;
+  background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius-sm);
+}
+.dc-op:hover { border-color: var(--text-muted); }
+.dc-op:has(input:checked) { border-color: var(--q-line); background: var(--q-bg); }
+.dc-op:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dc-op input[type="radio"] { width: 18px; height: 18px; margin: 4px 0 0; accent-color: var(--q-line); }
+.dc-op b { display: block; font-family: var(--font-serif); font-size: 20px; line-height: 1.35; font-weight: 600; }
+.dc-op span { display: block; margin-top: 4px; font-size: 14.5px; line-height: 1.5; color: var(--text-muted); }
+.dc-op .dc-sug { display: inline; margin: 0 0 0 10px; padding: 2px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-family: var(--font-ui); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.dc-op i { margin-right: 10px; font-family: var(--font-ui); font-style: normal; font-size: 15px; color: var(--text-muted); }
+.dc-extras { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+.dc-extras .dc-op { margin: 0; padding-block: 9px; }
+.dc-extras .dc-op:has(textarea:not([hidden])) { grid-column: 1 / -1; }
+.dc-op.is-curta b { font-family: var(--font-ui); font-size: 15px; font-weight: 500; line-height: 1.8; }
+.dc-ponto textarea {
+  width: 100%; box-sizing: border-box; padding: 11px 13px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: inherit; font-family: var(--font-serif); font-size: 18px; line-height: 1.45; resize: vertical;
+}
+.dc-op textarea { margin-top: 8px; }
+.dc-porque { margin: 26px 0; }
+.dc-porque p { margin: 0 0 10px; font-size: 16px; line-height: 1.6; max-width: 68ch; }
+.dc-porque .alcance { color: var(--text-muted); font-size: 15px; }
+.dc-coment { display: block; font-size: 14px; color: var(--text-muted); }
+.dc-coment textarea { margin-top: 6px; }
+.dc-outros { margin: 18px 0 0; font-size: 14px; line-height: 1.6; color: var(--text-muted); }
+.dc-pe { display: flex; justify-content: space-between; gap: 12px; margin-top: 28px; }
+.dc-pe .rv-btn, .dc-pe .rv-btn-ghost { padding: 10px 20px; font-size: 15px; }
+
+.dc-tab { width: 100%; border-collapse: collapse; font-size: 15px; }
+.dc-tab td { padding: 12px 14px 12px 0; border-bottom: 1px solid var(--border); vertical-align: top; line-height: 1.45; }
+.dc-tab td:first-child { width: 42%; }
+.dc-tab .escolha { font-family: var(--font-serif); font-size: 17px; }
+.dc-tab .vazio { color: var(--warn-line); }
+.dc-tab small { display: block; margin-top: 3px; font-size: 13.5px; color: var(--text-muted); }
+.dc-tab button { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; text-align: left; cursor: pointer; text-decoration: underline; }
+.dc-intro { font-size: 16px; line-height: 1.6; max-width: 66ch; }
+
+.dc-quem form { display: flex; gap: 8px; margin-top: 14px; }
+.dc-quem input { flex: 1; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-color); color: inherit; font: inherit; }

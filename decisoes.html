@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Pontos a decidir — Conferência da tradução</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=Noto+Serif+JP:wght@400;600&display=swap">
+  <link rel="stylesheet" href="css/revisao.css?v=7fb60e79">
+  <link rel="stylesheet" href="css/decisoes.css?v=bdc67e43">
+  <link rel="icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Conferência">
+  <meta name="theme-color" content="#8B6500">
+  <script>window.REVISAO_CONFIG = {"github": {"owner": "ymikaeru", "repo": "new_mioshie_zenshu", "dataRef": "main", "notesBranch": "revisao-anotacoes"}};</script>
+
+  <script>document.documentElement.setAttribute('data-theme', localStorage.getItem('site_theme') || 'light');</script>
+  <script src="js/revisao-github.js?v=24755426" defer></script>
+  <script src="js/decisoes.js?v=507864d7" defer></script>
+</head>
+
+<body class="dc">
+  <header class="dc-top">
+    <a class="dc-volta" id="dcVolta" href="revisao.html">← Conferência</a>
+    <div class="dc-titulo"><b>Pontos a decidir</b><span id="dcObra"></span></div>
+    <div class="dc-estado">
+      <button class="rv-btn-ghost" id="dcQuem" hidden></button>
+      <span class="dc-salvo" id="dcSalvo" role="status"></span>
+    </div>
+  </header>
+  <div class="dc-corpo" id="dcCorpo" hidden>
+    <nav class="dc-lista" id="dcLista" aria-label="Pontos"></nav>
+    <main class="dc-ponto" id="dcPonto" tabindex="-1"></main>
+  </div>
+  <div id="dcAviso"></div>
+</body>
+
+</html>
