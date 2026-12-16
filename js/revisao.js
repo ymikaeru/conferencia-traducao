@@ -59,7 +59,9 @@
     },
     // O Evangelho de Deus (CMU): 天国の福音 (1947) inteiro, 98 textos na ordem do livro, em três partes.
     // Japonês: o do site (data/evangelho_original_ja.json). Português: só o do livro (data/evangelho_pt_cmu.json).
+    // Fora da lista de obras por enquanto (oculta); só abre pelo link direto, ?obra=evangelho. Para voltar, tirar `oculta`.
     evangelho: {
+      oculta: true,
       ja: '天国の福音', pt: 'O Evangelho de Deus',
       notas: 'revisao/sugestoes-evangelho.json',
       artigo: true,
@@ -107,9 +109,11 @@
   }
   const OBRA_ID = (() => {
     const q = new URLSearchParams(location.search).get('obra');
-    const o = q || localStorage.getItem('revisao_obra') || 'shinchi';
-    return OBRAS[o] ? o : 'shinchi';
+    if (OBRAS[q]) return q;
+    const o = localStorage.getItem('revisao_obra');
+    return OBRAS[o] && !OBRAS[o].oculta ? o : 'shinchi';
   })();
+  const OBRAS_LISTA = Object.entries(OBRAS).filter(([id, o]) => !o.oculta || id === OBRA_ID);
   const OBRA = OBRAS[OBRA_ID];
   localStorage.setItem('revisao_obra', OBRA_ID);
   const LS_DOC = `revisao_${OBRA_ID}_doc_v1`;
@@ -2152,13 +2156,13 @@
       location.href = url.toString();
     };
     const obraSel = $('#rvObra');
-    obraSel.innerHTML = Object.entries(OBRAS).map(([id, o]) => `<option value="${id}">${esc(o.pt)} · ${esc(o.ja)}</option>`).join('');
+    obraSel.innerHTML = OBRAS_LISTA.map(([id, o]) => `<option value="${id}">${esc(o.pt)} · ${esc(o.ja)}</option>`).join('');
     obraSel.value = OBRA_ID;
     obraSel.addEventListener('change', () => goObra(obraSel.value));
     // Menu no topo (o nome da obra): as obras e, no Zenshu, a volta ao site
     const menu = $('#rvBrandMenu'), brand = $('#rvBrand');
     menu.innerHTML = '<div class="rv-brand-menu-label">Obra</div>' +
-      Object.entries(OBRAS).map(([id, o]) => `<button role="menuitemradio" aria-checked="${id === OBRA_ID}" data-obra="${id}"${id === OBRA_ID ? ' class="is-on"' : ''}>
+      OBRAS_LISTA.map(([id, o]) => `<button role="menuitemradio" aria-checked="${id === OBRA_ID}" data-obra="${id}"${id === OBRA_ID ? ' class="is-on"' : ''}>
         <span class="ja" lang="ja">${esc(o.ja)}</span><span class="pt">${esc(o.pt)}</span></button>`).join('') +
       (CFG.github ? '' : '<hr><a role="menuitem" href="index.html">← Voltar ao Zenshu</a>');
     const setMenu = open => { menu.hidden = !open; brand.setAttribute('aria-expanded', String(open)); };
