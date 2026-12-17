@@ -237,6 +237,12 @@ body.side-open .rv-where-caret { transform: rotate(180deg); }
 .tem-graus .rv-side .rv-chap > :is(.rv-chap-ja, .rv-chap-pt, .rv-chap-meta) { grid-column: 2; margin: 0; }
 .tem-graus .rv-side .rv-chap > .rv-chap-dist { grid-column: 3; grid-row: 1 / span 3; text-align: center; font-size: 13px; }
 .rv-chap-dist.d3 { font-weight: 700; }
+.rv-chap-dist small { display: block; font-size: 11px; font-weight: 400; color: var(--text-muted); white-space: nowrap; }
+.rv-chap-dist small .rv-urg { width: 8px; height: 8px; border-width: 1.2px; margin: 0 2px 0 3px; vertical-align: 0; }
+.rv-chap-dist .rv-fatos, .rv-fatos-leg { color: #8A5A00; font-weight: 600; }
+.rv-fato-b { font: inherit; color: #8A5A00; font-weight: 600; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline dotted; }
+:is([data-theme="dark"], [data-theme="quiet"], [data-theme="focus"]) :is(.rv-chap-dist .rv-fatos, .rv-fatos-leg, .rv-fato-b) { color: #E0B050; }
+.rv-lic-n { color: var(--text-muted); font-size: 13px; }
 .rv-chap-dist.d4 { font-weight: 700; color: #C4201A; font-size: 12px; line-height: 1.15; }
 .rv-chap-dist.d1, .rv-chap-dist.is-st { color: var(--text-muted); }
 .rv-chap-dist.is-st { font-size: 12px; }

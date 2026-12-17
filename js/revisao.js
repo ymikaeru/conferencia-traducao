@@ -592,7 +592,7 @@
     const porUrg = temGraus && S.idxUrg;
     if (porUrg) chs = chs.map((c, i) => [c, i]).sort((a, b) => {
       const x = mz[a[0].cid], y = mz[b[0].cid];
-      return y.urg - x.urg || y.porGrau[0] - x.porGrau[0] || y.porGrau[1] - x.porGrau[1] || y.porGrau[2] - x.porGrau[2] || (y.st > 0) - (x.st > 0) || a[1] - b[1];
+      return y.urg - x.urg || y.porGrau[0] - x.porGrau[0] || y.porGrau[1] - x.porGrau[1] || (y.fatos || 0) - (x.fatos || 0) || y.porGrau[2] - x.porGrau[2] || (y.st > 0) - (x.st > 0) || a[1] - b[1];
     }).map(x => x[0]);
     let grupo = null;
     const html = chs.map(c => {
@@ -1153,8 +1153,29 @@
   // à do original. É o mais grave, e o texto que a tem leva a bolinha vermelha cheia. Marca-se pouco: é o texto, não a frase.
   const MORAL = { nome: 'Moral invertida', diz: 'O leitor do português sai com a lição contrária à do original. O mais grave de tudo.' };
   function moralDe(it) { return grauDe(it) === 3 && it.moral === true; }
+  // A lição do texto inteiro (campo `licao` em `resumos`): o que sobra no fim da leitura. Nas obras que já a têm, é ela a bolinha
+  // do índice e do alto do texto, e os fatos errados (campo `fato`: data, escritura, religião, pessoa, corpo, doença) contam à parte.
+  const LICOES = [
+    { k: 'invertida', r: 4, curto: 'invertida', nome: 'Lição invertida', diz: 'O leitor do português sai com a lição contrária à do original.' },
+    { k: 'trocada', r: 3, curto: 'trocada', nome: 'Lição trocada ou cortada', diz: 'A tese, a causa ou a conclusão do texto é outra, ou não chega ao leitor.' },
+    { k: 'incompleta', r: 2, curto: 'incompleta', nome: 'Lição incompleta', diz: 'A lição chega, mas falta ou sobra uma parte que pesa.' },
+    { k: 'chega', r: 1, curto: 'chega', nome: 'A lição chega', diz: 'O leitor sai com a mesma lição; o que se perdeu é força, tom ou detalhe.' },
+  ];
+  const LIC = Object.fromEntries(LICOES.map(x => [x.k, x]));
+  const FATOS_DIZ = 'Fatos errados: data, escritura, religião, divindade, pessoa, parte do corpo ou doença. Graves, mas não mudam a lição.';
+  function fatoDe(it) { return !!grauDe(it) && it.fato === true; }
+  function modoLicao() { return !!S.doc.resumos && Object.values(S.doc.resumos).some(r => r && r.licao); }
+  function licaoDo(cid) {
+    if (!modoLicao()) return null;
+    const r = S.doc.resumos[cid];
+    if (r && LIC[r.licao]) return LIC[r.licao];
+    const its = destPend(cid);
+    if (!its.length) return null;
+    return its.some(it => !fatoDe(it) && grauDe(it) >= 2) ? LIC.incompleta : LIC.chega;
+  }
+  function contaFatos(n) { return n > 1 ? `${n} fatos errados` : 'um fato errado'; }
   function grauNome(it) { const x = GRAUS.find(y => y.g === grauDe(it)); return x ? x.nome : ''; }
-  function destCls(it) { const g = grauDe(it); return g ? ` is-dest m-${catDe(it)} g${g}${aDecidir(it) ? ' is-decidir' : ''}` : it.tipo === 'sugestao' && it.peso ? ` s-${it.peso}` : ''; }
+  function destCls(it) { const g = grauDe(it); return g ? ` is-dest m-${catDe(it)} g${g}${aDecidir(it) ? ' is-decidir' : ''}${it.fato === true ? ' is-fato' : ''}` : it.tipo === 'sugestao' && it.peso ? ` s-${it.peso}` : ''; }
   function destPend(cid) { return S.doc.itens.filter(it => it.capitulo === cid && it.status === 'pendente' && grauDe(it)); }
   // Contagem por grau de um texto, do mais grave ao menos; só o que ainda está pendente
   function grausDo(cid) {
@@ -1170,9 +1191,11 @@
     const its = destPend(cid);
     const cats = {};
     CATS.forEach(c => { const d = its.filter(it => catDe(it) === c.k); cats[c.k] = { n: d.length, g: Math.max(0, ...d.map(grauDe)) }; });
-    const porGrau = [3, 2, 1].map(g => its.filter(it => grauDe(it) === g).length);
+    const lic = licaoDo(cid);
+    const porGrau = [3, 2, 1].map(g => its.filter(it => grauDe(it) === g && !(lic && fatoDe(it))).length);
     const moral = its.filter(moralDe).length;
-    return { cats, dec: its.filter(aDecidir).length, urg: moral ? 4 : Math.max(0, ...its.map(grauDe)), moral, porGrau, total: its.length, st: semTipo(cid) };
+    const urg = lic ? lic.r : moral ? 4 : Math.max(0, ...its.map(grauDe));
+    return { cats, dec: its.filter(aDecidir).length, urg, lic, fatos: its.filter(fatoDe).length, moral, porGrau, total: its.length, st: semTipo(cid) };
   }
   function motivoConta(k, n) { return n > 1 ? `${n} ${CAT[k].varios}` : catCurto(k); }
   // As de sentido e de perda que ainda não têm tipo nem grau
@@ -1198,12 +1221,15 @@
     // A distância do original é do texto inteiro e aparece uma vez só, aqui: a do ponto mais distante. Nas notas fica só a categoria.
     const d = gs.length ? gs[0][0] : null;
     const moral = destPend(S.cur.cid).filter(moralDe).length;
-    const dist = moral ? `<span class="rv-graus-d" title="${esc(MORAL.diz)}"><i class="rv-urg u4"></i>Distância do original: <b>grande</b> · <button type="button" class="rv-moral-b" data-moral title="Toque para ir ao ponto">moral invertida</button></span>`
+    const lic = licaoDo(S.cur.cid);
+    const mzc = lic ? matrizDo(S.cur.cid) : null;
+    const dist = lic ? `<span class="rv-graus-d" title="${esc(lic.diz)}"><i class="rv-urg u${lic.r}"></i>A lição: <b>${lic.k === 'invertida' ? `<button type="button" class="rv-moral-b" data-moral title="Toque para ir ao ponto">${lic.nome.toLowerCase()}</button>` : lic.nome.replace('A lição ', '').replace('Lição ', '')}</b>${mzc.porGrau[0] || mzc.porGrau[1] ? ` <span class="rv-lic-n">· ${[mzc.porGrau[0] ? `${mzc.porGrau[0]} ponto${mzc.porGrau[0] > 1 ? 's' : ''} de distância grande` : '', mzc.porGrau[1] ? `${mzc.porGrau[1]} de média` : ''].filter(Boolean).join(', ')}</span>` : ''}${mzc.fatos ? ` · <button type="button" class="rv-fato-b" data-fato title="${esc(FATOS_DIZ)} Toque para ir ao próximo.">${contaFatos(mzc.fatos)}</button>` : ''}</span>`
+      : moral ? `<span class="rv-graus-d" title="${esc(MORAL.diz)}"><i class="rv-urg u4"></i>Distância do original: <b>grande</b> · <button type="button" class="rv-moral-b" data-moral title="Toque para ir ao ponto">moral invertida</button></span>`
       : d ? `<span class="rv-graus-d" title="${esc(d.diz)}"><i class="rv-urg u${d.g}"></i>Distância do original: <b>${d.dist}</b> · ${d.nome.toLowerCase()}</span>`
       : `<span class="rv-graus-d" title="As correções deste texto ainda não receberam categoria"><i class="rv-urg ust"></i>Distância do original: ainda a classificar</span>`;
     // Resumo do porquê da distância grande (campo `resumos` do arquivo de anotações, escrito na conferência): por que, o que o original diz, o que ficou no livro
-    const r = d && d.g === 3 && S.doc.resumos && S.doc.resumos[S.cur.cid];
-    const resumo = r ? `<div class="rv-resumo${moral ? ' is-moral' : ''}"><p><b>Por que a distância é grande.</b> ${esc(r.por)}</p><p><b>O que o original diz.</b> ${esc(r.ja)}</p><p><b>O que ficou no livro.</b> ${esc(r.pt)}</p></div>` : '';
+    const r = d && S.doc.resumos && S.doc.resumos[S.cur.cid];
+    const resumo = r ? `<div class="rv-resumo${moral || (lic && lic.k === 'invertida') ? ' is-moral' : ''}"><p><b>${lic ? 'Por quê.' : 'Por que a distância é grande.'}</b> ${esc(r.por)}</p><p><b>O que o original diz.</b> ${esc(r.ja)}</p><p><b>O que ficou no livro.</b> ${esc(r.pt)}</p></div>` : '';
     box.innerHTML = dist + resumo + `<span class="rv-graus-g">${gs.map(([x, , motivos]) => motivos.map(([k, n]) =>
       `<button type="button" class="rv-grau-b is-dest m-${k} g${x.g}" data-grau="${x.g}" data-motivo="${k}" title="${esc(CAT[k].diz)} Toque para ir ao próximo.">${motivoConta(k, n)}</button>`).join('')).join('')}`
       + (dec ? `<button type="button" class="rv-grau-b is-dec" data-dec title="Pontos que esperam uma decisão sua. Toque para ir ao próximo.">${dec} a decidir</button>` : '')
@@ -1219,13 +1245,15 @@
   // Sem destaque mas com correções de sentido ou de perda ainda sem tipo: bolinha tracejada. Sem bolinha = nada de peso.
   function urgHtml(m) {
     const x = GRAUS.find(y => y.g === m.urg);
+    if (m.lic) return `<i class="rv-urg u${m.lic.r}" title="${esc(m.lic.nome)}"></i>`;
     if (m.moral) return `<i class="rv-urg u4" title="${MORAL.nome}"></i>`;
     return x ? `<i class="rv-urg u${m.urg}" title="${x.nome}"></i>` : m.st ? '<i class="rv-urg ust" title="Ainda a classificar"></i>' : '<i class="rv-urg u0"></i>';
   }
   function grausIndice(m) {
     const x = GRAUS.find(y => y.g === m.urg);
     // A distância do original também por escrito, numa coluna própria
-    const dist = m.moral ? `<span class="rv-chap-dist d4" title="${esc(MORAL.diz)}">moral invertida</span>`
+    const dist = m.lic ? `<span class="rv-chap-dist d${m.lic.r}" title="${esc(m.lic.diz)}">${m.lic.curto}${m.porGrau[0] || m.porGrau[1] ? `<small title="Pontos de distância grande e média">${m.porGrau[0] ? `<i class="rv-urg u3"></i>${m.porGrau[0]} ` : ''}${m.porGrau[1] ? `<i class="rv-urg u2"></i>${m.porGrau[1]}` : ''}</small>` : ''}${m.fatos ? `<small class="rv-fatos" title="${esc(FATOS_DIZ)}">${m.fatos} fato${m.fatos > 1 ? 's' : ''}</small>` : ''}</span>`
+      : m.moral ? `<span class="rv-chap-dist d4" title="${esc(MORAL.diz)}">moral invertida</span>`
       : `<span class="rv-chap-dist d${m.urg}${!x && m.st ? ' is-st' : ''}">${x ? x.dist : m.st ? 'a classificar' : ''}</span>`;
     return `${dist}<span class="rv-cols">${CATS.map(c => { const x = m.cats[c.k]; return x.n ? `<b class="rv-col is-dest m-${c.k} g${x.g}">${x.n}</b>` : '<span class="rv-col">·</span>'; }).join('')}${m.dec ? `<b class="rv-col is-dec">${m.dec}</b>` : '<span class="rv-col">·</span>'}</span>`;
   }
@@ -1238,7 +1266,7 @@
         <i></i><span class="rv-leg-n">${nome}</span><span class="rv-leg-c">${col}</span><b>${n}</b></button>`;
     return `<div class="rv-graus-leg">
       <div class="rv-leg-top">
-        <span class="rv-leg-f"><span>Distância do original:</span>${its.some(moralDe) ? `<span title="${esc(MORAL.diz)}"><i class="rv-urg u4"></i>moral invertida</span>` : ''}${GRAUS.map(x => `<span title="${esc(x.nome + '. ' + x.diz)}"><i class="rv-urg u${x.g}"></i>${x.dist} (${x.curto})</span>`).join('')}<span title="O texto tem correções de sentido ou de perda que ainda não receberam tipo nem grau"><i class="rv-urg ust"></i>ainda a classificar</span><span title="Só polimento ou notas">sem bolinha: nada de peso</span></span>
+        ${modoLicao() ? `<span class="rv-leg-f"><span>A lição do texto:</span>${LICOES.map(x => `<span title="${esc(x.diz)}"><i class="rv-urg u${x.r}"></i>${x.curto}</span>`).join('')}<span title="${esc(FATOS_DIZ)}"><b class="rv-fatos-leg">fatos</b> à parte</span><span title="Pontos de distância grande e média, sem contar os fatos"><i class="rv-urg u3"></i><i class="rv-urg u2"></i> nº de pontos</span></span>` : `<span class="rv-leg-f"><span>Distância do original:</span>${its.some(moralDe) ? `<span title="${esc(MORAL.diz)}"><i class="rv-urg u4"></i>moral invertida</span>` : ''}${GRAUS.map(x => `<span title="${esc(x.nome + '. ' + x.diz)}"><i class="rv-urg u${x.g}"></i>${x.dist} (${x.curto})</span>`).join('')}<span title="O texto tem correções de sentido ou de perda que ainda não receberam tipo nem grau"><i class="rv-urg ust"></i>ainda a classificar</span><span title="Só polimento ou notas">sem bolinha: nada de peso</span></span>`}
         <button type="button" class="rv-leg-ord${S.idxUrg ? ' is-on' : ''}" data-ord aria-pressed="${!!S.idxUrg}" title="Põe no alto os textos em que o Ensinamento mais mudou">${S.idxUrg ? '✓ ' : ''}Mais distantes primeiro</button>
       </div>
       <div class="rv-leg-cols"><span class="rv-leg-esq">${st ? `${st} correções ainda a classificar (mudam o sentido, ou falta ou sobra algo)` : ''}</span><span class="rv-leg-dist">Distância do original</span><span class="rv-cols">${CATS.map(c =>
@@ -1512,7 +1540,7 @@
     tag.innerHTML = `${tipoNome(it)}${dest}${peso ? ` <span class="st">· ${peso}</span>` : ''}${extra ? ` <span class="st">· ${esc(extra)}</span>` : ''}`;
     setChips(CHIPS_NOTA);
     let h = '';
-    if (grauDe(it) === 3 && it.muda) h += `<p class="rv-view-muda${destCls(it)}"><b>${moralDe(it) ? 'Moral invertida. ' : ''}O que muda para o leitor:</b> ${esc(it.muda)}</p>`;
+    if (grauDe(it) === 3 && it.muda) h += `<p class="rv-view-muda${destCls(it)}"><b>${moralDe(it) ? 'Moral invertida. ' : it.fato === true ? 'Fato errado. ' : ''}O que muda para o leitor:</b> ${esc(it.muda)}</p>`;
     if (it.par && it.par.trecho) {
       h += `<p class="rv-view-par">No ${it.par.lado === 'ja' ? 'japonês' : 'português'}: <q${it.par.lado === 'ja' ? ' lang="ja"' : ''}>${esc(it.par.trecho)}</q></p>`;
     }
@@ -2069,6 +2097,7 @@
     $('#rvContent').addEventListener('click', e => {
       const f = e.target.closest('[data-foco]');
       if (f) { S.foco = Number(f.dataset.foco); renderGraus(); return; }
+      if (e.target.closest('[data-fato]')) { irPonto('.is-fato'); return; }
       const mb = e.target.closest('[data-moral]');
       if (mb) { const it = destPend(S.cur.cid).find(moralDe); if (it) setCurCard(it.id, true); return; }
       const b = e.target.closest('[data-grau], [data-semtipo], [data-dec]');
