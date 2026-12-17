@@ -147,6 +147,7 @@ body.side-open .rv-where-caret { transform: rotate(180deg); }
 .rv-where-title { font-size: 15px; color: var(--text-main); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
 .rv-tools { display: flex; align-items: center; gap: 8px; }
+.rv-decide-link { text-decoration: none; color: inherit; display: inline-flex; align-items: center; }
 
 .rv-icon-btn {
   display: inline-flex; align-items: center; justify-content: center;
