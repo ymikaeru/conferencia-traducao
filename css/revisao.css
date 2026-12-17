@@ -461,6 +461,10 @@ body[data-foco="3"] .rv-mcard:not(.g3), body[data-foco="2"] .rv-mcard:not(.g3, .
 .rv-peso-urg .rv-urg { width: 8px; height: 8px; border-width: 1.2px; }
 .rv-graus { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; margin: 0 22px 14px 56px; font-size: 13.5px; }
 .rv-graus[hidden] { display: none; }
+.rv-resumo { flex-basis: 100%; max-width: 760px; padding: 10px 14px; border-left: 3px solid var(--text-main); background: var(--surface); border-radius: 0 10px 10px 0; font-size: 14px; line-height: 1.5; }
+.rv-resumo.is-moral { border-left-color: #C4201A; }
+.rv-resumo p { margin: 0 0 6px; }
+.rv-resumo p:last-child { margin: 0; }
 .rv-graus-g { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .rv-graus-d { display: inline-flex; align-items: center; gap: 7px; flex-basis: 100%; font-size: 14.5px; }
 .rv-grau-b { border: 1.5px solid var(--c); border-radius: 999px; background: var(--mk-sug); color: var(--text-main); font: inherit; cursor: pointer; padding: 3px 12px; }

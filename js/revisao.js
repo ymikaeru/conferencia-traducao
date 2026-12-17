@@ -1201,7 +1201,10 @@
     const dist = moral ? `<span class="rv-graus-d" title="${esc(MORAL.diz)}"><i class="rv-urg u4"></i>Distância do original: <b>grande</b> · <button type="button" class="rv-moral-b" data-moral title="Toque para ir ao ponto">moral invertida</button></span>`
       : d ? `<span class="rv-graus-d" title="${esc(d.diz)}"><i class="rv-urg u${d.g}"></i>Distância do original: <b>${d.dist}</b> · ${d.nome.toLowerCase()}</span>`
       : `<span class="rv-graus-d" title="As correções deste texto ainda não receberam categoria"><i class="rv-urg ust"></i>Distância do original: ainda a classificar</span>`;
-    box.innerHTML = dist + `<span class="rv-graus-g">${gs.map(([x, , motivos]) => motivos.map(([k, n]) =>
+    // Resumo do porquê da distância grande (campo `resumos` do arquivo de anotações, escrito na conferência): por que, o que o original diz, o que ficou no livro
+    const r = d && d.g === 3 && S.doc.resumos && S.doc.resumos[S.cur.cid];
+    const resumo = r ? `<div class="rv-resumo${moral ? ' is-moral' : ''}"><p><b>Por que a distância é grande.</b> ${esc(r.por)}</p><p><b>O que o original diz.</b> ${esc(r.ja)}</p><p><b>O que ficou no livro.</b> ${esc(r.pt)}</p></div>` : '';
+    box.innerHTML = dist + resumo + `<span class="rv-graus-g">${gs.map(([x, , motivos]) => motivos.map(([k, n]) =>
       `<button type="button" class="rv-grau-b is-dest m-${k} g${x.g}" data-grau="${x.g}" data-motivo="${k}" title="${esc(CAT[k].diz)} Toque para ir ao próximo.">${motivoConta(k, n)}</button>`).join('')).join('')}`
       + (dec ? `<button type="button" class="rv-grau-b is-dec" data-dec title="Pontos que esperam uma decisão sua. Toque para ir ao próximo.">${dec} a decidir</button>` : '')
       + (st ? `<button type="button" class="rv-grau-b is-semtipo" data-semtipo title="Correções que ainda não têm categoria. Toque para ir à próxima.">${st} a classificar</button>` : '') + '</span>' + foco;
