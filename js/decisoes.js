@@ -133,7 +133,7 @@
 
   function ponto() {
     const p = S.pontos[S.i], r = minha(p) || {};
-    const conf = (CFG.github ? './' : 'revisao.html') + `?obra=${encodeURIComponent(p.obra || S.dados.obra)}&cap=${encodeURIComponent(p.capitulo)}`;
+    const conf = (CFG.publicado ? './' : 'revisao.html') + `?obra=${encodeURIComponent(p.obra || S.dados.obra)}&cap=${encodeURIComponent(p.capitulo)}`;
     const op = (id, texto, diz, extra) => `<label class="dc-op${diz ? '' : ' is-curta'}"><input type="radio" name="op" value="${id}"${r.escolha === id ? ' checked' : ''}><div><b>${diz ? `<i>${id}</i>` : ''}${esc(texto)}${id === p.sugestao ? '<span class="dc-sug">Sugestão</span>' : ''}</b>${diz ? `<span>${esc(diz)}</span>` : ''}${extra || ''}</div></label>`;
     const outros = Object.entries(S.doc.respostas[p.id] || {}).filter(([n, v]) => n !== S.quem && vale(v));
     $('#dcPonto').innerHTML = `
@@ -206,7 +206,7 @@
   }
 
   async function init() {
-    if (CFG.github) $('#dcVolta').href = './';
+    if (CFG.publicado) $('#dcVolta').href = './';
     let st;
     try { st = await carregar(); } catch (e) { quadro('<h1>Não consegui carregar</h1><p>Confira a internet e recarregue a página.</p>'); return; }
     if (st === 'token') { quadro('<h1>Conectar primeiro</h1><p>Esta página usa a mesma conexão da conferência. Abra a conferência, conecte com o token do GitHub e volte aqui.</p><p><a href="./">Abrir a conferência</a></p>'); return; }

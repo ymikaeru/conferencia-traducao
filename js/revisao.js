@@ -7,8 +7,8 @@
    revisao/sugestoes.json (Shinchi) e revisao/sugestoes-<obra>.json (bunmei, divino, evangelho, sagrados1, sagrados2, sagrados3).
    As anotações ficam nesses arquivos quando a página é
    aberta pelo servidor da conferência (scripts/revisao_servidor.py,
-   ou REVISAR.command). Fora dele, ficam só no navegador
-   (localStorage) e podem ser exportadas num arquivo .json.
+   ou REVISAR.command). Fora dele, vão para o branch das anotações
+   no GitHub, com o token de cada pessoa (js/revisao-config.js).
    ============================================================= */
 (function () {
   'use strict';
@@ -168,7 +168,7 @@
   const uid = () => 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
   async function getJSON(path) {
-    if (S.mode === 'github') return ghData(path);
+    if (S.mode === 'github' && CFG.publicado) return ghData(path); // no Zenshu, os textos são os do próprio site
     // "?revisao" faz o service worker do site deixar passar (dado sempre novo)
     const r = await fetch(path + (path.includes('?') ? '&' : '?') + 'revisao=1', { cache: 'no-cache' });
     if (!r.ok) throw new Error(path + ': ' + r.status);
@@ -332,8 +332,9 @@
   // ─── Anotações: guardar e carregar ──────────────────────────
   // Onde a página está aberta?
   //  · servidor da conferência (REVISAR.command) → grava em revisao/sugestoes.json
-  //  · GitHub Pages (com token) → lê os textos e grava as anotações no repositório
-  //  · qualquer outro lugar → anotações só no navegador
+  //  · em outro lugar, com token → grava as anotações no branch do GitHub
+  //    (na versão publicada, lê também os textos de lá; no Zenshu, os textos são os do site)
+  //  · sem configuração do GitHub → anotações só no navegador
   async function detectMode() {
     const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
     if (!CFG.github || local) try {
@@ -762,7 +763,7 @@
         OBRA.livro && !ch.original ? 'japonês modernizado do site (sem o original)' : '',
         OBRA.livro ? (ch.ptLivro ? 'português: ' + esc(ch.ptLivro) : ch.ptNovo ? 'português: não está no livro — tradução nova (IA)' : 'português: não está no livro — a traduzir') : '']
       : [`Volume ${vol} · ${esc(volTitlePt(vol))} · ${ch.topics.length} tópicos`];
-    if (S.mode !== 'github' && OBRA.leitor) meta.push(`<a href="reader.html?pub=${OBRA.pub}&id=${encodeURIComponent(cid)}" target="_blank" rel="noopener">abrir no leitor</a>`);
+    if (!CFG.publicado && OBRA.leitor) meta.push(`<a href="reader.html?pub=${OBRA.pub}&id=${encodeURIComponent(cid)}" target="_blank" rel="noopener">abrir no leitor</a>`);
     let html = `<header class="rv-chapter-head">
         <div class="ja">${esc([volTitleJa(vol), sub.label_ja].filter(Boolean).join('　'))}</div>
         <h1>${esc(sub.title_pt || '')}</h1>
@@ -2173,7 +2174,7 @@
       OBRAS_LISTA.map(([id, o]) => `<button role="menuitemradio" aria-checked="${id === OBRA_ID}" data-obra="${id}"${id === OBRA_ID ? ' class="is-on"' : ''}>
         <span class="ja" lang="ja">${esc(o.ja)}</span><span class="pt">${esc(o.pt)}</span></button>`).join('') +
       '<hr><a role="menuitem" href="decisoes.html">Pontos a decidir</a>' +
-      (CFG.github ? '' : '<a role="menuitem" href="index.html">← Voltar ao Zenshu</a>');
+      (CFG.publicado ? '' : '<a role="menuitem" href="index.html">← Voltar ao Zenshu</a>');
     const setMenu = open => { menu.hidden = !open; brand.setAttribute('aria-expanded', String(open)); };
     brand.addEventListener('click', e => { e.stopPropagation(); setMenu(menu.hidden); });
     menu.addEventListener('click', e => { const b = e.target.closest('[data-obra]'); if (b) { setMenu(false); goObra(b.dataset.obra); } });
