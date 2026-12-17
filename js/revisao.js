@@ -4,7 +4,7 @@
    sugestões de tradução, conceitos e comentários.
 
    Cada obra tem o seu arquivo de anotações (ver OBRAS abaixo):
-   revisao/sugestoes.json (Shinchi) e revisao/sugestoes-<obra>.json (bunmei, divino, evangelho, sagrados1, sagrados2).
+   revisao/sugestoes.json (Shinchi) e revisao/sugestoes-<obra>.json (bunmei, divino, evangelho, sagrados1, sagrados2, sagrados3).
    As anotações ficam nesses arquivos quando a página é
    aberta pelo servidor da conferência (scripts/revisao_servidor.py,
    ou REVISAR.command). Fora dele, ficam só no navegador
@@ -89,9 +89,15 @@
       load: () => loadLivro('sagrados2', { indice: 'sagrados2_index' }),
       build: (item, info) => buildLivro(item, info, ''),
     },
-    // Volume 3: por enquanto só a lista "De onde vem cada texto" (data/sagrados3_index.json), sem os textos
-    // nem anotações. Para pôr os textos: importar_sagrados.py, o alinhamento e uma entrada como a do volume 2.
-    sagrados3: { ja: '明主様 御教え', pt: 'Sagrados Ensinamentos, vol. 3', artigo: true, soLista: 'sagrados3_index' },
+    // Volume 3: 61 textos, no mesmo modelo. (Livro de que só há a lista das fontes: `soLista: '<obra>_index'`, sem load nem build.)
+    sagrados3: {
+      ja: '明主様 御教え', pt: 'Sagrados Ensinamentos, vol. 3',
+      notas: 'revisao/sugestoes-sagrados3.json',
+      artigo: true,
+      livro: true,
+      load: () => loadLivro('sagrados3', { indice: 'sagrados3_index' }),
+      build: (item, info) => buildLivro(item, info, ''),
+    },
   };
   // Artigo com o japonês de S.original e o português do livro (ou a tradução nova, se o livro não o traz)
   function buildLivro(item, info, fontePadrao) {
@@ -932,6 +938,7 @@
 
   function itemTooltip(it) {
     if (it.pergunta) return 'Sua pergunta: ' + (it.nota || '');
+    if (it.duvida) return 'Dúvida: ' + (it.titulo || '');
     if (it.tipo === 'sugestao') return 'Sugestão de tradução: ' + (it.proposta || '');
     if (it.tipo === 'relacionado') return 'Ensinamento relacionado: ' + (it.titulo || '');
     const head = it.titulo || [it.termo, it.leitura].filter(Boolean).join(' · ');
@@ -987,7 +994,7 @@
         ps.some(([s, p]) => s === it.lado && p === it.paragrafo));
       box.hidden = !its.length;
       const label = its.some(it => it.fio) ? '<span class="rv-row-notes-label">Sobre o capítulo:</span>' : '';
-      box.innerHTML = label + its.map(it => `<button class="rv-row-note t-${kind(it)}" data-id="${it.id}" title="${esc(itemTooltip(it))}">${it.pergunta ? '?' : '◇'} ${esc(chipText(it))}</button>`).join('');
+      box.innerHTML = label + its.map(it => `<button class="rv-row-note t-${kind(it)}" data-id="${it.id}" title="${esc(itemTooltip(it))}">${it.pergunta || it.duvida ? '?' : '◇'} ${esc(chipText(it))}</button>`).join('');
     });
   }
 
@@ -1084,11 +1091,11 @@
 
   // Conceito e comentário são, para quem lê, a mesma coisa: a nota do tradutor (uma cor, um nome)
   function kind(it) {
-    return it.pergunta ? 'comentario' : it.tipo === 'sugestao' ? 'sugestao' : it.tipo === 'relacionado' ? 'relacionado' : 'conceito';
+    return it.pergunta ? 'comentario' : it.duvida ? 'duvida' : it.tipo === 'sugestao' ? 'sugestao' : it.tipo === 'relacionado' ? 'relacionado' : 'conceito';
   }
 
   function tipoNome(it) {
-    return it.pergunta ? 'Sua pergunta' : it.tipo === 'sugestao' ? 'Sugestão de tradução'
+    return it.pergunta ? 'Sua pergunta' : it.duvida ? 'Dúvida' : it.tipo === 'sugestao' ? 'Sugestão de tradução'
       : it.tipo === 'relacionado' ? 'Ensinamento relacionado' : 'Nota do tradutor';
   }
 
@@ -1453,7 +1460,8 @@
         <li>Toque numa marca colorida para ler a nota:
           <span class="sw sw-con">nota do tradutor</span>
           <span class="sw sw-sug">sugestão de tradução</span>
-          <span class="sw sw-rel">ensinamento relacionado</span></li>
+          <span class="sw sw-rel">ensinamento relacionado</span>
+          <span class="sw sw-duv">dúvida em aberto</span></li>
         <li>As correções que merecem mais atenção têm uma cor por tipo: ${CATS.map(c => `<span class="sw sw-sug is-dest m-${c.k} g2">${catCurto(c.k)}</span>`).join(' ')}. Quanto mais forte a cor, mais o Ensinamento mudou: ${GRAUS.map(x => `<span class="sw sw-sug is-dest m-sentido g${x.g}">${x.nome.toLowerCase()}</span> ${x.diz}`).join(' ')} Parágrafo com um ponto do grau mais grave leva um traço escuro na margem; o que espera uma decisão sua leva um <b>?</b>. A força da cor não diz se há erro, e sim a distância do original: um erro de tradução pode deixar o Ensinamento inteiro. No índice, cada texto mostra a bolinha da sua maior distância e quantos pontos tem de cada tipo. As outras sugestões ficam só sublinhadas. Para ver em lista: <b>Notas</b> › <b>★ Merecem atenção</b>.</li>
         <li>Embaixo da nota, escreva sua pergunta. Para perguntar sobre outro trecho, selecione-o e toque em <b>Perguntar</b>; a sua pergunta fica marcada em <span class="sw sw-com">cinza</span>.</li>
         <li>Eu respondo dentro da própria nota.</li>
@@ -1521,8 +1529,8 @@
       if (rest) h += `<details class="rv-view-more"><summary>Ler mais</summary><p class="rv-view-text">${esc(rest)}</p></details>`;
     }
     h += qaHtml(it);
-    // Os ensinamentos relacionados são escritos fora da tela: aqui só se lê e se pergunta
-    $('#rvEdit').hidden = it.tipo === 'relacionado';
+    // Os ensinamentos relacionados e as dúvidas são escritos fora da tela: aqui só se lê e se pergunta
+    $('#rvEdit').hidden = it.tipo === 'relacionado' || !!it.duvida;
     $('#rvPop').classList.toggle('is-rel', it.tipo === 'relacionado');
     $('#rvView').innerHTML = h;
     $('#rvView').scrollTop = 0;
@@ -1802,12 +1810,12 @@
     syncPesoOptions(inScope);
     const show = $('#rvFShow').value;
     let its = inScope.filter(it => !show ||
-      (show === 'perg' ? openQuestions(it).total > 0 : show === 'dest' ? grauDe(it) >= 2 : /^g[123]$/.test(show) ? grauDe(it) === Number(show[1]) : show === 'dec' ? aDecidir(it) : show.startsWith('m-') ? catDe(it) === show.slice(2) : show === 'rel' ? it.tipo === 'relacionado'
+      (show === 'perg' ? openQuestions(it).total > 0 : show === 'dest' ? grauDe(it) >= 2 : /^g[123]$/.test(show) ? grauDe(it) === Number(show[1]) : show === 'dec' ? aDecidir(it) : show.startsWith('m-') ? catDe(it) === show.slice(2) : show === 'rel' ? it.tipo === 'relacionado' : show === 'duv' ? !!it.duvida
         : it.tipo === 'sugestao' && it.peso === show.slice(2)));
     its.sort((a, b) => chapOrder(a.capitulo) - chapOrder(b.capitulo) || a.topico - b.topico ||
       (a.lado === b.lado ? 0 : a.lado === 'ja' ? -1 : 1) || a.paragrafo - b.paragrafo);
     if (!its.length) {
-      list.innerHTML = `<p class="rv-empty">${show === 'perg' ? 'Nenhuma pergunta' : show === 'rel' ? 'Nenhum ensinamento relacionado' : show === 'dest' || /^g[123]$/.test(show) || show.startsWith('m-') ? 'Nenhum ponto desse tipo' : show ? 'Nenhuma sugestão desse peso' : 'Nenhuma nota'} ${scope === 'cap' ? (OBRA.artigo ? 'neste artigo' : 'neste capítulo') : scope === 'vol' ? 'neste volume' : 'no livro'}.<br><br>
+      list.innerHTML = `<p class="rv-empty">${show === 'perg' ? 'Nenhuma pergunta' : show === 'rel' ? 'Nenhum ensinamento relacionado' : show === 'duv' ? 'Nenhuma dúvida' : show === 'dest' || /^g[123]$/.test(show) || show.startsWith('m-') ? 'Nenhum ponto desse tipo' : show ? 'Nenhuma sugestão desse peso' : 'Nenhuma nota'} ${scope === 'cap' ? (OBRA.artigo ? 'neste artigo' : 'neste capítulo') : scope === 'vol' ? 'neste volume' : 'no livro'}.<br><br>
         Para perguntar sobre um trecho, selecione-o no texto e toque em <b>Perguntar</b>.</p>`;
       return;
     }
@@ -1850,7 +1858,7 @@
     const opcoes = [{ v: 'dest', t: '★ Merecem atenção (distância média e grande)', f: it => grauDe(it) >= 2 }]
       .concat(GRAUS.map(x => ({ v: 'g' + x.g, t: '\u3000' + x.nome, f: it => grauDe(it) === x.g })))
       .concat(CATS.map(c => ({ v: 'm-' + c.k, t: '\u3000Tipo: ' + catCurto(c.k), f: it => catDe(it) === c.k })))
-      .concat([{ v: 'dec', t: '\u3000A decidir', f: aDecidir }]);
+      .concat([{ v: 'dec', t: '\u3000A decidir', f: aDecidir }, { v: 'duv', t: 'Dúvidas', f: it => !!it.duvida }]);
     opcoes.forEach(x => {
       let op = sel.querySelector(`option[value="${x.v}"]`);
       const ha = S.doc.itens.some(x.f);

@@ -32,6 +32,8 @@
   --mk-com-line: #7A7A85;
   --mk-rel: rgba(142, 86, 170, 0.15);
   --mk-rel-line: #8A56A8;
+  --mk-duv: rgba(216, 36, 127, 0.14);
+  --mk-duv-line: #C81E74;
 
   --rv-font: 17px;
   --top-h: 56px;
@@ -62,6 +64,8 @@
   --mk-com: rgba(180, 180, 190, 0.18);
   --mk-rel: rgba(190, 150, 225, 0.20);
   --mk-rel-line: #BF9BE0;
+  --mk-duv: rgba(255, 130, 190, 0.20);
+  --mk-duv-line: #FF8CC4;
 }
 
 [data-theme="paper"], [data-theme="calm"] {
@@ -403,6 +407,8 @@ mark.rv-mk-sugestao { background: var(--mk-sug); box-shadow: inset 0 -2px 0 var(
 mark.rv-mk-conceito { background: var(--mk-con); box-shadow: inset 0 -2px 0 var(--mk-con-line); }
 mark.rv-mk-comentario { background: var(--mk-com); box-shadow: inset 0 -2px 0 var(--mk-com-line); }
 mark.rv-mk-relacionado { background: var(--mk-rel); box-shadow: inset 0 -2px 0 var(--mk-rel-line); }
+/* Dúvida em aberto: a única marca tracejada, para não depender só da cor */
+mark.rv-mk-duvida { background: var(--mk-duv); border-bottom: 2px dashed var(--mk-duv-line); border-radius: 3px 3px 0 0; }
 /* Merece atenção: troca as cores só daquele elemento (marca, cartão, bolinha, nota aberta) */
 /* A cor é a categoria da correção (--c); a força é o grau: 3 cheia, 2 clara, 1 quase só o traço */
 .is-dest.m-sentido { --c: #C4201A; }
@@ -503,6 +509,7 @@ mark.rv-mk.is-focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .rv-topic-q { font-weight: 600; color: var(--accent); }
 .rv-row-note.t-conceito { background: var(--mk-con); }
 .rv-row-note.t-relacionado { background: var(--mk-rel); }
+.rv-row-note.t-duvida { background: var(--mk-duv); }
 .rv-row-note {
   font-size: 12.5px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
   background: var(--mk-com); border: 0; color: var(--text-main); max-width: 100%;
@@ -600,6 +607,7 @@ mark.rv-mk.is-focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .rv-dot.t-conceito { background: var(--mk-con-line); }
 .rv-dot.t-comentario { background: var(--mk-com-line); }
 .rv-dot.t-relacionado { background: var(--mk-rel-line); }
+.rv-dot.t-duvida { background: var(--mk-duv-line); }
 .rv-item-status { margin-left: auto; text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px; }
 .rv-item-status.s-aplicada { color: #4C8C4A; }
 .rv-item-status.s-recusada { color: #B3261E; }
@@ -657,6 +665,7 @@ body.is-connect .rv-tools { visibility: hidden; }
 .rv-view-type.t-conceito { background: var(--mk-con); }
 .rv-view-type.t-comentario { background: var(--mk-com); }
 .rv-view-type.t-relacionado { background: var(--mk-rel); }
+.rv-view-type.t-duvida { background: var(--mk-duv); }
 
 /* Ensinamento relacionado: os trechos citados, cada um com a fonte */
 .rv-ref { margin: 12px 0 0; padding: 8px 0 0 10px; border-left: 3px solid var(--mk-rel-line); }
@@ -733,6 +742,7 @@ body.is-connect .rv-tools { visibility: hidden; }
 .rv-help .sw-con { background: var(--mk-con); }
 .rv-help .sw-com { background: var(--mk-com); }
 .rv-help .sw-rel { background: var(--mk-rel); }
+.rv-help .sw-duv { background: var(--mk-duv); border-bottom: 2px dashed var(--mk-duv-line); }
 .rv-help .sw-term { border-bottom: 1px dotted var(--mk-con-line); }
 .rv-help-close { position: absolute; top: 8px; right: 8px; }
 @media (max-width: 700px) { .rv-help { margin: 14px 12px 0; } }
@@ -855,6 +865,7 @@ body.is-connect .rv-tools { visibility: hidden; }
 .rv-mcard.t-sugestao { border-left-color: var(--mk-sug-line); }
 .rv-mcard.t-conceito { border-left-color: var(--mk-con-line); }
 .rv-mcard.t-relacionado { border-left-color: var(--mk-rel-line); }
+.rv-mcard.t-duvida { border-left-color: var(--mk-duv-line); }
 .rv-mcard.is-closed { opacity: .6; }
 .rv-mcard:hover, .rv-mcard.is-hot { box-shadow: var(--shadow); border-color: var(--text-muted); }
 .rv-mcard.is-cur { outline: 2px solid var(--accent); outline-offset: 1px; }
