@@ -237,6 +237,7 @@ body.side-open .rv-where-caret { transform: rotate(180deg); }
 .tem-graus .rv-side .rv-chap > :is(.rv-chap-ja, .rv-chap-pt, .rv-chap-meta) { grid-column: 2; margin: 0; }
 .tem-graus .rv-side .rv-chap > .rv-chap-dist { grid-column: 3; grid-row: 1 / span 3; text-align: center; font-size: 13px; }
 .rv-chap-dist.d3 { font-weight: 700; }
+.rv-chap-dist.d4 { font-weight: 700; color: #C4201A; font-size: 12px; line-height: 1.15; }
 .rv-chap-dist.d1, .rv-chap-dist.is-st { color: var(--text-muted); }
 .rv-chap-dist.is-st { font-size: 12px; }
 .tem-graus .rv-side .rv-chap > .rv-cols { grid-column: 4; grid-row: 1 / span 3; margin-left: 8px; }
@@ -447,6 +448,10 @@ body[data-foco="3"] .rv-mcard:not(.g3), body[data-foco="2"] .rv-mcard:not(.g3, .
 .rv-urg.u3 { background: var(--text-main); }
 .rv-urg.u2 { background: linear-gradient(90deg, var(--text-main) 50%, transparent 50%); }
 .rv-urg.u0 { visibility: hidden; }
+.rv-urg.u4 { background: #C4201A; border-color: #C4201A; }
+:is([data-theme="dark"], [data-theme="quiet"], [data-theme="focus"]) .rv-urg.u4 { background: #FF7468; border-color: #FF7468; }
+.rv-moral-b { font: inherit; font-weight: 700; color: #C4201A; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline dotted; }
+:is([data-theme="dark"], [data-theme="quiet"], [data-theme="focus"]) .rv-moral-b { color: #FF7468; }
 .rv-urg.ust { border-style: dashed; border-color: var(--text-muted); }
 /* Na nota aberta e nos cartões: categoria na cor dela, urgência com a bolinha do índice */
 .rv-view-urg { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 400; color: var(--text-main); text-transform: none; letter-spacing: 0; white-space: nowrap; }
